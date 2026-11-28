@@ -154,8 +154,8 @@ function getJuzNameArabic(juz) {
   return names[juz] ? `الجزء ${names[juz]}` : `الجزء ${toArDigits(juz)}`;
 }
 
-// Clean Quran Text (strips BOM, mojibake, and normalizes connecting marks across all fonts)
-function cleanArabicText(text) {
+// Clean Quran Display Text (strips BOM & encoding mojibake ONLY; preserves 100% authentic Uthmani orthography including Alef Wasla ٱ)
+function cleanDisplayText(text) {
   if (!text) return '';
   let str = String(text)
     .replace(/\uFEFF/g, '')
@@ -170,17 +170,32 @@ function cleanArabicText(text) {
     } catch (e) {}
   }
 
-  // Universal Quranic Cursive Joining Fix:
-  // In fonts like KFGQPC Uthman Taha, Alef Wasla (\u0671) lacks a medial connecting glyph
-  // which causes preceding connecting letters (بِ, فَ, كَ, وَ, etc.) to detach and render as isolated.
-  // Converting \u0671 to standard Alef (\u0627) when preceded by a connecting letter guarantees
-  // 100% flawless cursive joining across ALL fonts without losing any diacritics.
-  str = str.replace(/([\u0628\u062a\u062b\u062c\u062d\u062e\u0633\u0634\u0635\u0636\u0637\u0638\u0639\u063f\u0641\u0642\u0643\u0644\u0645\u0646\u0647\u064a\u0649\u0640][\u064B-\u065F\u0670]*)\u0671/g, '$1\u0627');
-
   return str.replace(/\s+/g, ' ').trim();
 }
-window.cleanQuranText = cleanArabicText;
-window.cleanArabicText = cleanArabicText;
+const cleanArabicText = cleanDisplayText;
+window.cleanDisplayText = cleanDisplayText;
+window.cleanQuranText = cleanDisplayText;
+window.cleanArabicText = cleanDisplayText;
+
+// Dedicated Normalization ONLY for Search & Voice Matching (never used for rendering Quran text)
+function normalizeForSearch(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/\uFEFF/g, '')
+    .replace(/\u0670/g, 'ا')
+    .replace(/صلو[ةه]/g, 'صلاه')
+    .replace(/زكو[ةه]/g, 'زكاه')
+    .replace(/حيو[ةه]/g, 'حياه')
+    .replace(/[\u064B-\u065F\u06D6-\u06ED\u06DF\u06E0\u06E2\u06E3\u06E5\u06E6\u06E8\u06EA-\u06ED]/g, '')
+    .replace(/[\u0622\u0623\u0625\u0671]/g, 'ا')
+    .replace(/[\u0649\u064A]/g, 'ي')
+    .replace(/\u0629/g, 'ه')
+    .replace(/\u0640/g, '')
+    .replace(/[\u0600-\u060F\u06DD\u06DE.,/#!$%^&*;:{}=\-_`~()«»۞۩۝]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+window.normalizeForSearch = normalizeForSearch;
 
 // Auto-purge any historical corrupted cache in browser
 try {
@@ -4054,20 +4069,20 @@ function setQuranFont(fontName) {
     if (el) el.classList.toggle('active', k === fontName);
   });
 
-  // Apply to :root dynamically - Guarantees 100% flawless cursive joining across every font option
+  // Apply authentic selected font family to :root dynamically
   let fontStack = '';
   if (fontName === 'KFGQPC Uthman Taha Naskh') {
-    fontStack = `'Amiri Quran', 'Scheherazade New', serif`;
+    fontStack = `'KFGQPC Uthman Taha Naskh', 'UthmanicHafs', 'Amiri Quran', serif`;
   } else if (fontName === 'Amiri Quran') {
     fontStack = `'Amiri Quran', 'Scheherazade New', serif`;
   } else if (fontName === 'UthmanicHafs') {
-    fontStack = `'Scheherazade New', 'Amiri Quran', serif`;
+    fontStack = `'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Amiri Quran', serif`;
   } else if (fontName === 'Scheherazade New') {
     fontStack = `'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'IndoPak') {
     fontStack = `'IndoPak', 'Amiri Quran', serif`;
   } else {
-    fontStack = `'${fontName}', 'Amiri Quran', serif`;
+    fontStack = `'${fontName}', 'UthmanicHafs', 'Amiri Quran', serif`;
   }
 
   document.documentElement.style.setProperty('--quran-font', fontStack);
