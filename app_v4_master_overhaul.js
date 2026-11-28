@@ -2809,13 +2809,19 @@
     if (!container) return;
 
     const cats = window.OFFICIAL_TAJWEED_CATEGORIES || [];
-    const lang = window.currentAppLanguage || 'ku';
+    const lang = window.currentAppLanguage || localStorage.getItem('quran_app_language') || 'ku';
+    const TT = ({
+      ku: { pick: 'بابەتێکی تەجوید هەڵبژێرە بۆ کردنەوەی یاساکان، ڕەنگەکانی موسحەف و نموونە دەنگدارەکان:', rules: 'یاسا و نموونەی دەنگی', listen: 'گوێگرتن', back: 'هەموو بابەتەکانی تەجوید' },
+      de: { pick: 'Wähle ein Tajweed-Kapitel aus, um die Regeln, Muṣḥaf-Farbcodes und vertonten Koran-Beispiele zu öffnen:', rules: 'Regeln & Audio-Beispiele', listen: 'Hören', back: 'Alle Tajweed-Kapitel' },
+      en: { pick: 'Choose a Tajweed chapter to open its rules, Mushaf colour codes and recited examples:', rules: 'rules & audio examples', listen: 'Listen', back: 'All Tajweed chapters' }
+    })[lang] || null;
+    const TX = TT || { pick: 'Tajweed', rules: 'rules', listen: 'Listen', back: 'Back' };
 
     // If no category is selected, show the sleek 3D Category Menu Grid!
     if (!window.activeTajweedCategoryId) {
       container.innerHTML = `
         <div style="font-size: 0.85rem; color: #94a3b8; margin-bottom: 10px;">
-          Wähle ein Tajweed-Kapitel aus, um die offiziellen Regeln, Muṣḥaf-Farbcodes und vertonten Koran-Beispiele zu öffnen:
+          ${TX.pick}
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px;">
           ${cats.map(c => {
@@ -2835,7 +2841,7 @@
                   <p style="margin: 0; font-size: 0.82rem; color: #94a3b8; line-height: 1.45;">${desc}</p>
                 </div>
                 <div style="display: flex; align-items: center; justify-content: space-between; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.06); font-size: 0.8rem; font-weight: 800; color: ${c.color};">
-                  <span>${c.rules.length} Regeln &amp; Audio-Beispiele</span>
+                  <span>${c.rules.length} ${TX.rules}</span>
                   <i class="fa-solid fa-arrow-right"></i>
                 </div>
               </div>
@@ -2860,7 +2866,7 @@
           <div style="background: rgba(0, 0, 0, 0.35); border-right: 4px solid ${r.colorHex || cat.color}; padding: 10px 14px; border-radius: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;">
             <div style="display: flex; align-items: center; gap: 10px;">
               <button onclick="playTajweedExampleAudio(${ex.surah}, ${ex.ayah})" class="neo3d-pill-btn" style="background: ${cat.color}; color: #000; font-weight: 800; border: none; padding: 6px 12px;">
-                <i class="fa-solid fa-volume-high"></i> Hören (${ex.surah}:${ex.ayah})
+                <i class="fa-solid fa-volume-high"></i> ${TX.listen} (${ex.surah}:${ex.ayah})
               </button>
               <span style="font-size: 0.8rem; color: #cbd5e1;">${note}</span>
             </div>
@@ -2873,7 +2879,7 @@
         <div class="neo3d-card" style="border-left: 4px solid ${r.colorHex || cat.color};">
           <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 8px;">
             <h3 style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #fff;">${rTitle}</h3>
-            <span style="font-size: 0.74rem; font-weight: 800; padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,0.08); color: ${r.colorHex || '#fef08a'};">${r.colorBadge}</span>
+            <span style="font-size: 0.74rem; font-weight: 800; padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,0.08); color: ${r.colorHex || '#fef08a'};">${lang === 'de' ? r.colorBadge : '●'}</span>
           </div>
           <div style="font-family: var(--quran-font); font-size: 1.2rem; color: var(--gold-light); margin-bottom: 8px;">${r.titleAr}</div>
           <p style="margin: 0 0 14px; font-size: 0.88rem; color: #cbd5e1; line-height: 1.6;">${rDesc}</p>
@@ -2887,7 +2893,7 @@
     container.innerHTML = `
       <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px;">
         <button onclick="window.activeTajweedCategoryId = null; renderDedicatedTajweed();" class="neo3d-pill-btn" style="padding: 8px 14px;">
-          <i class="fa-solid fa-arrow-left"></i> Alle 6 Tajweed-Kapitel
+          <i class="fa-solid fa-arrow-left"></i> ${TX.back}
         </button>
         <span style="font-weight: 800; color: ${cat.color}; font-size: 0.95rem;">${catTitle}</span>
       </div>
@@ -2915,7 +2921,7 @@
       tajweedAudioObj.play().catch(() => {});
     };
     tajweedAudioObj.play().catch(() => {});
-    if (typeof showToast === 'function') showToast(`🔊 Tajweed-Beispiel (Al-Hussary): Sure ${surah}:${ayah}`);
+    if (typeof showToast === 'function') showToast(`🔊 ${surah}:${ayah}`);
   };
 
   // ============================================================

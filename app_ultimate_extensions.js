@@ -2745,7 +2745,7 @@ function renderTarteelMushafPage() {
     if (isFullyRevealed) {
       const cleanAr = (typeof cleanArabicText === 'function') ? cleanArabicText(displayWords.join(' ')) : displayWords.join(' ');
       html += `
-        <span class="tarteel-verse-inline ${isTarget ? 'active-target' : ''}" onclick="selectTarteelTargetAyah(${v.surahNum}, ${v.num})" title="Vers ${v.num}" style="${isTarget ? 'color: #059669; font-weight: 900;' : ''}">
+        <span class="tarteel-verse-inline ${isTarget ? 'active-target' : ''}" onclick="selectTarteelTargetAyah(${v.surahNum}, ${v.num})" title="Vers ${v.num}" style="${isTarget ? 'color: #059669;' : ''}">
           ${cleanAr}
           <span class="tarteel-rosette-icon" style="color: #059669; font-weight: 800;">۝${rosetteAr}</span>
         </span>
@@ -2760,7 +2760,7 @@ function renderTarteelMushafPage() {
 
         wordsHtml += `
           <span id="tarteelWord_${v.surahNum}_${v.num}_${wIdx}" class="tarteel-word-unit ${isWordRevealed ? 'revealed' : 'hidden'}" style="display: inline-block; margin: 0 2px; vertical-align: middle;">
-            <span class="tarteel-word-text" style="display: ${isWordRevealed ? 'inline' : 'none'}; color: #059669; font-weight: 900; font-size: 1.35rem; line-height: 2;">${cleanW}</span>
+            <span class="tarteel-word-text" style="display: ${isWordRevealed ? 'inline' : 'none'}; color: #059669; font-weight: normal; font-size: 1.35rem; line-height: 2;">${cleanW}</span>
             <span class="tarteel-word-dash" style="display: ${isWordRevealed ? 'none' : 'inline-block'}; width: ${dashWidth}px; height: 16px; border-bottom: ${isNextExpected ? '2.5px solid #10b981' : '1.8px dashed #94a3b8'};"></span>
           </span>
         `;

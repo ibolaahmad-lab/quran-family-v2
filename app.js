@@ -2,7 +2,7 @@
 try {
   if (window.caches) {
     caches.keys().then(keys => keys.forEach(k => {
-      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r3') {
+      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r4') {
         caches.delete(k);
       }
     }));
@@ -4283,11 +4283,11 @@ function setQuranFont(fontName) {
   // Apply authentic selected font family to :root dynamically
   let fontStack = '';
   if (fontName === 'KFGQPC Uthman Taha Naskh') {
-    fontStack = `'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
+    fontStack = `'QuranMarkFix', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'Amiri Quran') {
     fontStack = `'Amiri Quran', 'Scheherazade New', serif`;
   } else if (fontName === 'UthmanicHafs') {
-    fontStack = `'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
+    fontStack = `'QuranMarkFix', 'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'Scheherazade New') {
     fontStack = `'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'IndoPak') {

@@ -130,7 +130,7 @@
 
     :root {
       --kurdish-font: 'Kurdish Font', 'Kurdish Harmattan', 'Noto Kufi Arabic', sans-serif;
-      --quran-font: 'Scheherazade New', 'Amiri Quran', 'KFGQPC Uthman Taha Naskh', serif;
+      --quran-font: 'QuranMarkFix', 'Scheherazade New', 'Amiri Quran', 'KFGQPC Uthman Taha Naskh', serif;
       --quran-font-size: 1.62rem;
       --quran-line-height: 2.34;
       --ui-font: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -1244,7 +1244,7 @@
     }
 
     /* Murajaa Calligraphy Font Families & Dynamic Size */
-    .murajaa-font-kfgqpc, .murajaa-font-kfgqpc *, .murajaa-font-kfgqpc .mushaf-flowing-text, .murajaa-font-kfgqpc .mushaf-flowing-text * { font-family: 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', serif !important; }
+    .murajaa-font-kfgqpc, .murajaa-font-kfgqpc *, .murajaa-font-kfgqpc .mushaf-flowing-text, .murajaa-font-kfgqpc .mushaf-flowing-text * { font-family: 'QuranMarkFix', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', serif !important; }
     .murajaa-font-amiri, .murajaa-font-amiri *, .murajaa-font-amiri .mushaf-flowing-text, .murajaa-font-amiri .mushaf-flowing-text * { font-family: 'Amiri Quran', 'Scheherazade New', serif !important; }
     .murajaa-font-scheherazade, .murajaa-font-scheherazade *, .murajaa-font-scheherazade .mushaf-flowing-text, .murajaa-font-scheherazade .mushaf-flowing-text * { font-family: 'Scheherazade New', 'Amiri Quran', serif !important; }
     .murajaa-font-indopak, .murajaa-font-indopak *, .murajaa-font-indopak .mushaf-flowing-text, .murajaa-font-indopak .mushaf-flowing-text * { font-family: 'IndoPak', 'IndoPak_PDMS', 'Noto Nastaliq Urdu', serif !important; }
@@ -2385,11 +2385,11 @@
     }
     [data-quran-ink="medium"] .mushaf-flowing-text,
     [data-quran-ink="medium"] .mushaf-ayah-span {
-      -webkit-text-stroke-width: 0.025em;
+      -webkit-text-stroke-width: 0.008em;
     }
     [data-quran-ink="thick"] .mushaf-flowing-text,
     [data-quran-ink="thick"] .mushaf-ayah-span {
-      -webkit-text-stroke-width: 0.05em;
+      -webkit-text-stroke-width: 0.016em;
     }
 
     /* QuranLoop Dark Theme Mode for Mushaf Page */
@@ -4160,6 +4160,42 @@
       background: rgba(251, 191, 36, 0.6) !important;
     }
 
+  
+    /* ===== STAGE 1 FIX: black-dot glyph, synthetic bold, Tarteel/voice-section typography ===== */
+    /* UthmanicHafs1Ver18 draws U+06DF (small rounded zero, e.g. كَانُوا۟) as a solid black circle.
+       Take ONLY that one mark from Scheherazade New (correct hollow zero); everything else keeps the selected font. */
+    @font-face {
+      font-family: 'QuranMarkFix';
+      src: url('scheherazade_new.woff2') format('woff2');
+      unicode-range: U+06DF;
+      font-display: swap;
+    }
+    /* Quran fonts have no bold face: font-weight>400 makes the browser smear diacritics into black blobs. */
+    [style*="quran-font"],
+    .tarteel-word-text,
+    .tarteel-verse-inline,
+    .tarteel-verse-inline *,
+    .tarteel-verse-blank *,
+    .tarteel-rosette-icon,
+    .tarteel-stage-verses,
+    .tarteel-stage-verses *,
+    .studio-arabic-text,
+    .mushaf-surah-cartouche-title {
+      font-weight: normal !important;
+    }
+    .tarteel-stage-verses,
+    .tarteel-stage-verses *,
+    .tarteel-bismillah-row,
+    #tarteelSurahArabicTitle,
+    .tarteel-rosette-icon {
+      font-family: var(--quran-font) !important;
+      font-variant-ligatures: common-ligatures contextual;
+      font-feature-settings: "kern" 1, "liga" 1, "clig" 1, "calt" 1, "ccmp" 1, "mark" 1, "mkmk" 1;
+      letter-spacing: normal !important;
+      -webkit-text-stroke-width: 0 !important;
+    }
+    .tarteel-word-unit { margin: 0 1px !important; }
+    .tarteel-stage-verses { word-spacing: 0.04em !important; }
   </style>
 
   <!-- Clean Offline Core Assets (NO query strings) -->
@@ -4171,10 +4207,10 @@
   <script src="tafsir_data_offline.js"></script>
   <script src="quran_kurdish_tafsir.js"></script>
   <script src="pdf.min.js"></script>
-  <script src="i18n.js?v=20261128_v2_r3"></script>
-  <script src="quran_voice_ai_engine.js?v=20261128_v2_r3"></script>
-  <script src="tafsir_nami_audio_data.js?v=20261128_v2_r3"></script>
-  <script src="app.js?v=20261128_v2_r3"></script>
+  <script src="i18n.js?v=20261128_v2_r4"></script>
+  <script src="quran_voice_ai_engine.js?v=20261128_v2_r4"></script>
+  <script src="tafsir_nami_audio_data.js?v=20261128_v2_r4"></script>
+  <script src="app.js?v=20261128_v2_r4"></script>
 
   <style id="neo3dMasterStyles">
     /* Permanently disable legacy PIN overlay */
@@ -7690,17 +7726,17 @@
     </div>
   </div>
 
-  <script src="app_ultimate_extensions.js?v=20261128_v2_r3"></script>
+  <script src="app_ultimate_extensions.js?v=20261128_v2_r4"></script>
   <script src="dalail_chapters_data.js"></script>
   <script src="burda_chapters_data.js"></script>
   <script src="dalail_burda_tajweed_data.js"></script>
   <script src="authentic_duas_azkar_data.js"></script>
   <script src="asmaa_allah_data.js"></script>
-  <script src="hujra_lessons_data.js?v=20261128_v2_r3"></script>
-  <script src="hujra_lessons_engine.js?v=20261128_v2_r3"></script>
-  <script src="app_v4_master_overhaul.js?v=20261128_v2_r3"></script>
-  <script src="murajaa_features_engine.js?v=20261128_v2_r3"></script>
-  <script src="pwa_installer.js?v=20261128_v2_r3"></script>
+  <script src="hujra_lessons_data.js?v=20261128_v2_r4"></script>
+  <script src="hujra_lessons_engine.js?v=20261128_v2_r4"></script>
+  <script src="app_v4_master_overhaul.js?v=20261128_v2_r4"></script>
+  <script src="murajaa_features_engine.js?v=20261128_v2_r4"></script>
+  <script src="pwa_installer.js?v=20261128_v2_r4"></script>
   <script>
     window.toggleScreenFitMode = function() {
       const isFull = document.body.classList.contains('screen-fit-full');
