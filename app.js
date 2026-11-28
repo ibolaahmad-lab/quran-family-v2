@@ -2,7 +2,7 @@
 try {
   if (window.caches) {
     caches.keys().then(keys => keys.forEach(k => {
-      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r2') {
+      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r3') {
         caches.delete(k);
       }
     }));
@@ -209,11 +209,119 @@ try {
 } catch (e) {}
 
 // Clean Arabic Text Provider & Pure Medina Mushaf Formatter (No letter-splitting intra-word spans, preserves compact cohesive 15-line layout)
+// TAJWEED-ENGINE-BEGIN
+// Rule-based Tajweed colouring. Works on letter CLUSTERS (base letter + all its combining marks),
+// never inserts/removes/changes a character: stripping the tags returns the original text byte-for-byte.
+// Spans differ only by colour (no padding/margin/weight), so Arabic cursive shaping is preserved.
+const TJ_MARKS = /[\u064B-\u065F\u0670\u06DF-\u06E8\u06EA-\u06ED]/;
+const TJ_STANDALONE_SIGN = /[\u06D6-\u06DE\u06E9]/;
+const TJ_LETTER = /[\u0621-\u064A\u0671\u0640\u066E-\u06D3]/;
+const TJ_VOWEL = /[\u064B-\u0651\u0670]/;
+const TJ_QALQALAH = new Set('قطبجد'.split(''));
+const TJ_IKHFA = new Set('تثجدذزسشصضطظفقك'.split(''));
+const TJ_GHUNNA_IDGHAM = new Set(['ي', 'ى', 'ن', 'م', 'و']);
+const TJ_BILA_IDGHAM = new Set(['ل', 'ر']);
+
+function tajweedTokenize(text) {
+  const items = [];
+  for (const ch of String(text)) {
+    const last = items[items.length - 1];
+    if (TJ_MARKS.test(ch) && last && last.type === 'c') {
+      last.text += ch; last.marks += ch;
+    } else if (/\s/.test(ch)) {
+      items.push({ type: 'sp', text: ch });
+    } else if (TJ_STANDALONE_SIGN.test(ch)) {
+      items.push({ type: 'sg', text: ch });
+    } else if (TJ_LETTER.test(ch)) {
+      items.push({ type: 'c', base: ch, text: ch, marks: '', cls: null });
+    } else {
+      items.push({ type: 'o', text: ch });
+    }
+  }
+  return items;
+}
+
+function tajweedNextLetter(items, i) {
+  let crossed = false;
+  for (let j = i + 1; j < items.length; j++) {
+    const it = items[j];
+    if (it.type === 'sp') { crossed = true; continue; }
+    if (it.type === 'sg') continue;
+    if (it.type === 'c') return { item: it, crossed };
+    return null;
+  }
+  return null;
+}
+
+function tajweedClassify(items) {
+  let lastCluster = -1;
+  items.forEach((it, i) => {
+    if (it.type !== 'c') return;
+    lastCluster = i;
+    const b = it.base, m = it.marks;
+    let cls = null;
+    if (m.includes('\u0653')) cls = 'tj-madd';
+    else if ((b === 'ن' || b === 'م') && m.includes('\u0651')) cls = 'tj-ghunnah';
+    else if (TJ_QALQALAH.has(b) && m.includes('\u0652')) cls = 'tj-qalqalah';
+    else if (b === 'ٱ' || m.includes('\u06DF')) cls = 'tj-silent';
+    else {
+      const tanween = /[\u064B-\u064D]/.test(m);
+      const noonSakin = b === 'ن' && !TJ_VOWEL.test(m);
+      const meemSakin = b === 'م' && !TJ_VOWEL.test(m);
+      if (tanween || noonSakin) {
+        const nx = tajweedNextLetter(items, i);
+        if (nx && nx.item.base !== 'ٱ') {
+          const nb = nx.item.base;
+          if (nb === 'ب') cls = 'tj-iqlab';
+          else if (TJ_IKHFA.has(nb)) cls = 'tj-ikhfa';
+          else if (nx.crossed && TJ_GHUNNA_IDGHAM.has(nb)) cls = 'tj-ghunnah';
+          else if (nx.crossed && TJ_BILA_IDGHAM.has(nb)) cls = 'tj-silent';
+        }
+      } else if (meemSakin) {
+        const nx = tajweedNextLetter(items, i);
+        if (nx && nx.item.base !== 'ٱ') {
+          if (nx.item.base === 'ب') cls = 'tj-ikhfa';
+          else if (nx.item.base === 'م') cls = 'tj-ghunnah';
+        }
+      } else if (b === 'ل' && m === '' && i > 0 && items[i - 1].type === 'c' && items[i - 1].base === 'ٱ') {
+        const nx = tajweedNextLetter(items, i);
+        if (nx && !nx.crossed && nx.item.marks.includes('\u0651')) cls = 'tj-silent';
+      }
+    }
+    it.cls = cls;
+  });
+  // Qalqalah at the end of the verse (stopping makes the letter sakin)
+  if (lastCluster >= 0) {
+    const l = items[lastCluster];
+    if (!l.cls && TJ_QALQALAH.has(l.base)) l.cls = 'tj-qalqalah';
+  }
+  return items;
+}
+
 function applyTajweedMarkup(text) {
   if (!text) return '';
-  return cleanArabicText(text);
+  const clean = cleanArabicText(text);
+  const items = tajweedClassify(tajweedTokenize(clean));
+  return items.map(it => it.cls ? `<span class="${it.cls}">${it.text}</span>` : it.text).join('');
 }
 window.applyTajweedMarkup = applyTajweedMarkup;
+
+function tajweedLegendHtml() {
+  if (!state.tajweedEnabled) return '';
+  const lang = window.currentAppLanguage || localStorage.getItem('quran_app_language') || 'ku';
+  const L = {
+    ku: ['مەد', 'غوننە', 'ئیخفاء', 'قەلقەلە', 'ئیقلاب', 'بێدەنگ / ئیدغامی بێ غوننە'],
+    de: ['Madd', 'Ghunnah', 'Ikhfā’', 'Qalqalah', 'Iqlāb', 'Stumm / Idghām ohne Ghunnah'],
+    en: ['Madd', 'Ghunnah', 'Ikhfa', 'Qalqalah', 'Iqlab', 'Silent / Idgham without Ghunnah']
+  }[lang] || null;
+  const labels = L || ['Madd', 'Ghunnah', 'Ikhfa', 'Qalqalah', 'Iqlab', 'Silent'];
+  const colors = ['--tj-madd-color', '--tj-ghunnah-color', '--tj-ikhfa-color', '--tj-qalqalah-color', '--tj-iqlab-color', '--tj-silent-color'];
+  return `<div class="tajweed-legend" style="max-width:720px;width:94%;margin:0 auto 8px;display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:center;font-size:0.74rem;color:#334155;">${
+    labels.map((t, i) => `<span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:10px;height:10px;border-radius:50%;background:var(${colors[i]});display:inline-block;"></i>${t}</span>`).join('')
+  }</div>`;
+}
+window.tajweedLegendHtml = tajweedLegendHtml;
+// TAJWEED-ENGINE-END
 
 function toggleTajweed() {
   state.tajweedEnabled = !state.tajweedEnabled;
@@ -236,6 +344,8 @@ function toggleTajweed() {
     tbBtn.style.color = state.tajweedEnabled ? '#ffffff' : '#6ee7b7';
     tbBtn.style.borderColor = state.tajweedEnabled ? '#34d399' : 'rgba(16,185,129,0.35)';
   }
+  try { localStorage.setItem('quran_tajweed_enabled', state.tajweedEnabled ? '1' : '0'); } catch (e) {}
+  if (state.activeTab === 'mushaf' && typeof renderInteractiveMushaf === 'function') renderInteractiveMushaf();
   showToast(state.tajweedEnabled ? '🎨 دۆخی تەجوید لە مەسحەفدا چالاککرا' : '📖 دەقی سادەی عوسمانی چالاککرا');
 }
 window.toggleTajweed = toggleTajweed;
@@ -616,6 +726,7 @@ function renderInteractiveMushaf() {
       <div class="mushaf-header-juz-tag">${getJuzNameArabic(juz)}</div>
     </div>
 
+    ${tajweedLegendHtml()}
     <!-- Medina Mushaf Page Card Framed by King Fahd Geometric Border -->
     <div id="mushafPageCard" class="mushaf-page-card mushaf-theme-cream">
       <div class="mushaf-inner-frame">
@@ -4172,11 +4283,11 @@ function setQuranFont(fontName) {
   // Apply authentic selected font family to :root dynamically
   let fontStack = '';
   if (fontName === 'KFGQPC Uthman Taha Naskh') {
-    fontStack = `'KFGQPC Uthman Taha Naskh', 'UthmanicHafs', 'Amiri Quran', serif`;
+    fontStack = `'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'Amiri Quran') {
     fontStack = `'Amiri Quran', 'Scheherazade New', serif`;
   } else if (fontName === 'UthmanicHafs') {
-    fontStack = `'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Amiri Quran', serif`;
+    fontStack = `'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'Scheherazade New') {
     fontStack = `'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'IndoPak') {
