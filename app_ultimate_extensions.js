@@ -819,7 +819,9 @@ function renderDedicatedTajweed() {
 // 9. DEDICATED PANE 2: QURAN DICTIONARY
 // ============================================================
 function renderDedicatedDictionary(query) {
-  const container = document.getElementById('dictionaryWordsDedicatedContainer');
+  const container = document.getElementById('dictionaryDedicatedContainer') ||
+                    document.getElementById('dictionaryWordsDedicatedContainer') ||
+                    document.getElementById('quranDictionaryListContainer');
   if (!container) return;
 
   const q = (query || '').toLowerCase().trim();

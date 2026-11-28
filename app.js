@@ -1807,63 +1807,149 @@ function renderHifzArchive() {
   updateDockDisplay();
 }
 
-function exportHifzBackup(format) {
+function exportHifzBackup(format = 'json') {
+  const fmt = String(format || 'json').toLowerCase();
   const list = getAllMemorizedVerses();
-  if (list.length === 0) {
-    showToast("Keine Verse zum Exportieren vorhanden.");
+  let bookmarks = [];
+  try {
+    bookmarks = JSON.parse(localStorage.getItem('quran_bookmarks_v3') || '[]');
+    if (!Array.isArray(bookmarks)) bookmarks = [];
+  } catch (e) {
+    bookmarks = [];
+  }
+
+  if (list.length === 0 && bookmarks.length === 0) {
+    showToast("Keine Verse oder Lesezeichen zum Exportieren vorhanden.");
     return;
   }
+
   let content = '';
   let filename = `Quran_Hifz_Backup_${Date.now()}`;
-  let mimeType = 'text/plain';
+  let mimeType = 'text/plain;charset=utf-8';
 
-  if (format === 'json') {
-    content = JSON.stringify(list, null, 2);
+  if (fmt === 'json') {
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      memorized: list,
+      bookmarks: bookmarks
+    };
+    content = JSON.stringify(payload, null, 2);
     filename += '.json';
-    mimeType = 'application/json';
+    mimeType = 'application/json;charset=utf-8';
   } else {
     content = list.map(m => {
       const verses = getVersesForSurah(m.surahNum);
       const match = verses.find(v => v.num === m.num);
-      return `Sure ${m.surahNum}, Vers ${m.num}\n${match ? match.ar : ''}\n${match ? match.de : ''}\n--------------------`;
+      return `Sure ${m.surahNum}, Vers ${m.num}\n${match ? match.ar : ''}\n${match ? (match.de || '') : ''}\n--------------------`;
     }).join('\n\n');
     filename += '.txt';
   }
 
   const blob = new Blob([content], { type: mimeType });
+  const objUrl = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  a.href = objUrl;
   a.download = filename;
+  document.body.appendChild(a);
   a.click();
-  showToast(`Sicherung erfolgreich als ${format.toUpperCase()} heruntergeladen! 📁`);
+  document.body.removeChild(a);
+  setTimeout(() => {
+    try { URL.revokeObjectURL(objUrl); } catch (e) {}
+  }, 1500);
+  showToast(`Sicherung erfolgreich als ${fmt.toUpperCase()} heruntergeladen! 📁`);
 }
+window.exportHifzBackup = exportHifzBackup;
 
 function importHifzBackup(event) {
-  const file = event.target.files[0];
+  const file = event && event.target && event.target.files ? event.target.files[0] : null;
   if (!file) return;
   const reader = new FileReader();
-  reader.onload = function(e) {
+  reader.onload = function (e) {
     try {
-      const data = JSON.parse(e.target.result);
-      if (Array.isArray(data)) {
-        data.forEach(m => {
-          if (m.surahNum && m.num) {
-            const key = `hifz_${m.surahNum}`;
-            const cur = JSON.parse(localStorage.getItem(key) || '{}');
-            cur[m.num] = true;
-            localStorage.setItem(key, JSON.stringify(cur));
+      const parsed = JSON.parse(e.target.result);
+      let memItems = [];
+      let bmItems = [];
+
+      if (Array.isArray(parsed)) {
+        // Legacy v1 array backup format
+        memItems = parsed;
+      } else if (parsed && typeof parsed === 'object') {
+        if (Array.isArray(parsed.memorized)) memItems = parsed.memorized;
+        if (Array.isArray(parsed.bookmarks)) bmItems = parsed.bookmarks;
+      } else {
+        throw new Error('Unsupported backup format');
+      }
+
+      let restoredCount = 0;
+      memItems.forEach(m => {
+        const sNum = parseInt(m && (m.surahNum || m.surah), 10);
+        const aNum = parseInt(m && (m.num || m.ayah), 10);
+        if (sNum >= 1 && sNum <= 114 && aNum >= 1) {
+          const key = `hifz_${sNum}`;
+          let cur = {};
+          try { cur = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) {}
+          cur[aNum] = true;
+          localStorage.setItem(key, JSON.stringify(cur));
+          restoredCount++;
+        }
+      });
+
+      if (bmItems.length > 0) {
+        let existingBm = [];
+        try {
+          existingBm = JSON.parse(localStorage.getItem('quran_bookmarks_v3') || '[]');
+          if (!Array.isArray(existingBm)) existingBm = [];
+        } catch (_) {
+          existingBm = [];
+        }
+        const seen = new Set(existingBm.map(b => `${b.surah}:${b.ayah || 1}`));
+        bmItems.forEach(b => {
+          const sNum = parseInt(b && (b.surah || b.surahNum), 10);
+          const aNum = parseInt(b && (b.ayah || b.num || 1), 10);
+          if (sNum >= 1 && sNum <= 114 && aNum >= 1) {
+            const k = `${sNum}:${aNum}`;
+            if (!seen.has(k)) {
+              seen.add(k);
+              existingBm.push({
+                surah: sNum,
+                ayah: aNum,
+                section: b.section || 'Muṣḥaf',
+                arabic: b.arabic || '',
+                date: b.date || new Date().toLocaleDateString()
+              });
+            }
+            restoredCount++;
           }
         });
-        showToast(`${data.length} Verse erfolgreich wiederhergestellt! ⭐`);
-        updateHifzCounter();
-        renderHifzArchive();
+        localStorage.setItem('quran_bookmarks_v3', JSON.stringify(existingBm));
       }
+
+      showToast(`${restoredCount} Einträge erfolgreich wiederhergestellt! ⭐`);
+      if (typeof updateHifzCounter === 'function') updateHifzCounter();
+      if (typeof window.renderHifzArchive === 'function') window.renderHifzArchive();
+      else if (typeof renderHifzArchive === 'function') renderHifzArchive();
     } catch (err) {
-      showToast("Ungültiges Dateiformat. Bitte eine .json-Datei wählen.");
+      showToast("Ungültiges Dateiformat. Bitte eine gültige .json-Sicherung wählen.");
     }
   };
   reader.readAsText(file);
 }
+window.importHifzBackup = importHifzBackup;
+
+function importHifzBackupPrompt() {
+  const inp = document.createElement('input');
+  inp.type = 'file';
+  inp.accept = '.json,application/json';
+  inp.style.display = 'none';
+  inp.onchange = function (ev) {
+    importHifzBackup(ev);
+    if (inp.parentNode) inp.parentNode.removeChild(inp);
+  };
+  document.body.appendChild(inp);
+  inp.click();
+}
+window.importHifzBackupPrompt = importHifzBackupPrompt;
 
 // ============================================================
 // 10. TAB 6: DEDICATED REPETITION STUDIO (MURĀDSCHA'AH)

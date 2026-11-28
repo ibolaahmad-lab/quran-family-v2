@@ -4566,8 +4566,95 @@
     window.playAdhkarAudio('asmaa');
   };
 
+  window.toggleAsmaaAllahAudio = function () {
+    window.playAdhkarAudio('asmaa');
+    window.asmaaAllahAudioPlaying = (window.activeStickerAudio === 'asmaa');
+    if (typeof renderSpiritualCenter === 'function' && typeof currentDuaFilterCat !== 'undefined' && currentDuaFilterCat === 'asmaa_allah') {
+      renderSpiritualCenter();
+    }
+  };
+
+  window.speakSingleAsmaaName = function (arabicName, num) {
+    if (!arabicName) return;
+    if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function') {
+      try {
+        window.speechSynthesis.cancel();
+        const utt = new SpeechSynthesisUtterance(arabicName);
+        utt.lang = 'ar-SA';
+        utt.rate = 0.85;
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const arVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ar'));
+        if (arVoice) utt.voice = arVoice;
+        window.speechSynthesis.speak(utt);
+        if (typeof showToast === 'function') {
+          showToast(`🔊 #${num || ''}: ${arabicName}`);
+        }
+        return;
+      } catch (e) {}
+    }
+    if (typeof showToast === 'function') {
+      showToast(`✨ #${num || ''}: ${arabicName}`);
+    }
+  };
+
+  // Modal Close & Legacy HTML Bridge Handlers
+  window.closeTajweedAcademyModal = function () {
+    const m = document.getElementById('tajweedAcademyModal');
+    if (m) m.style.display = 'none';
+  };
+
+  window.closeDhikrDuaModal = function () {
+    const m = document.getElementById('dhikrDuaModal');
+    if (m) m.style.display = 'none';
+  };
+
+  window.closeQuranDictionaryModal = function () {
+    const m = document.getElementById('quranDictionaryModal');
+    if (m) m.style.display = 'none';
+  };
+
+  window.renderQuranDictionaryList = function (query) {
+    if (typeof window.renderDedicatedDictionary === 'function') {
+      window.renderDedicatedDictionary(query);
+    }
+    const src = document.getElementById('dictionaryDedicatedContainer');
+    const modalList = document.getElementById('quranDictionaryListContainer');
+    if (src && modalList && src !== modalList) {
+      modalList.innerHTML = src.innerHTML;
+    }
+  };
+
+  window.renderQuranSearchResults = function (query) {
+    if (typeof window.renderDedicatedSearch === 'function') {
+      window.renderDedicatedSearch(query);
+    }
+    const src = document.getElementById('searchResultsDedicatedContainer');
+    const modalRes = document.getElementById('quranSearchResultsContainer');
+    if (src && modalRes && src !== modalRes) {
+      modalRes.innerHTML = src.innerHTML;
+    }
+  };
+
+  window.updateKhatmCalculation = function () {
+    const inp = document.getElementById('khatmTargetDaysInput');
+    const days = Math.max(1, Math.min(365, parseInt(inp ? inp.value : 30, 10) || 30));
+    const pagesPerDay = Math.ceil(604 / days);
+    const juzPerDay = (30 / days).toFixed(1);
+    const pEl = document.getElementById('khatmPagesPerDay');
+    const jEl = document.getElementById('khatmJuzPerDay');
+    if (pEl) pEl.textContent = `${pagesPerDay} Seiten / Tag`;
+    if (jEl) jEl.textContent = `~ ${juzPerDay} Juz / Tag`;
+    if (typeof window.setSimpleKhatmDays === 'function') {
+      window.setSimpleKhatmDays(days);
+    } else if (typeof window.updateDedicatedKhatm === 'function') {
+      window.updateDedicatedKhatm(days);
+    }
+  };
+
   window.stopAllStickerAudios = function () {
+    const wasAsmaa = (window.activeStickerAudio === 'asmaa' || window.asmaaAllahAudioPlaying);
     window.activeStickerAudio = null;
+    window.asmaaAllahAudioPlaying = false;
     if (window.stickerDedicatedAudio) {
       try {
         window.stickerDedicatedAudio.pause();
@@ -4579,6 +4666,9 @@
       stopSpiritualAudio();
     }
     updateTwinStickersUI();
+    if (wasAsmaa && typeof renderSpiritualCenter === 'function' && typeof currentDuaFilterCat !== 'undefined' && currentDuaFilterCat === 'asmaa_allah') {
+      renderSpiritualCenter();
+    }
   };
 
   window.updateTwinStickersUI = function () {
