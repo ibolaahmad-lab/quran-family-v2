@@ -1232,6 +1232,17 @@
     const container = document.getElementById('searchResultsDedicatedContainer');
     if (!container) return;
 
+    const curLang = localStorage.getItem('quran_app_language') || window.currentAppLanguage || 'ku';
+    const formatVerseTrans = (vObj) => {
+      if (curLang === 'en') {
+        return vObj.en || '<span style="color: #94a3b8; font-style: italic;">English translation not yet available.</span>';
+      }
+      if (curLang === 'ku') {
+        return (window.KURDISH_TAFSIR_DATA && window.KURDISH_TAFSIR_DATA[vObj.surahNum]?.[vObj.num]) || vObj.ku || vObj.de || '';
+      }
+      return vObj.de || '';
+    };
+
     const surahs = window.ALL_114_SURAHS || (typeof ALL_114_SURAHS !== 'undefined' ? ALL_114_SURAHS : []);
     const q = (query || '').trim();
 
@@ -1253,7 +1264,7 @@
                 <span style="font-size: 0.78rem; color: #fef08a;">Im Muṣḥaf öffnen ➔</span>
               </div>
               <div style="font-family: var(--quran-font); font-size: 1.45rem; color: #fef08a; direction: rtl; text-align: right; margin-bottom: 6px;">${vObj.ar}</div>
-              <div style="font-size: 0.85rem; color: #cbd5e1;">${vObj.de || ''}</div>
+              <div style="font-size: 0.85rem; color: #cbd5e1;">${formatVerseTrans({ ...vObj, surahNum: sNum })}</div>
             </div>
           `;
         }
@@ -1272,9 +1283,9 @@
         return item.ar.includes(q) ||
                (qArNorm.length >= 2 && normalizeArabicSearch(item.ar).includes(qArNorm)) ||
                (item.translit && item.translit.toLowerCase().includes(qLower)) ||
-               (item.de && item.de.toLowerCase().includes(qLower)) ||
-               (item.en && item.en.toLowerCase().includes(qLower)) ||
-               (item.ku && item.ku.toLowerCase().includes(qLower)) ||
+               (curLang === 'de' && item.de && item.de.toLowerCase().includes(qLower)) ||
+               (curLang === 'en' && item.en && item.en.toLowerCase().includes(qLower)) ||
+               (curLang === 'ku' && ((item.ku && item.ku.toLowerCase().includes(qLower)) || (item.de && item.de.toLowerCase().includes(qLower)))) ||
                (item.root && item.root.includes(q));
       }).slice(0, 12);
     }
@@ -1286,10 +1297,12 @@
         const pVerses = QURAN_ALL_PAGES[p] || [];
         for (let i = 0; i < pVerses.length && matchedVerses.length < 18; i++) {
           const v = pVerses[i];
-          const deMatch = q.length >= 3 && v.de && v.de.toLowerCase().includes(qLower);
+          const textMatch = curLang === 'en'
+            ? (q.length >= 3 && v.en && v.en.toLowerCase().includes(qLower))
+            : (q.length >= 3 && v.de && v.de.toLowerCase().includes(qLower));
           const arMatch = qArNorm.length >= 2 && normalizeArabicSearch(v.ar || '').includes(qArNorm);
-          if (deMatch || arMatch) {
-            matchedVerses.push({ page: p, surahNum: v.surahNum, num: v.num, ar: v.ar, de: v.de });
+          if (textMatch || arMatch) {
+            matchedVerses.push({ page: p, surahNum: v.surahNum, num: v.num, ar: v.ar, de: v.de, en: v.en, ku: v.ku });
           }
         }
       }
@@ -1300,7 +1313,11 @@
       return;
     }
 
-    const wordsHtml = matchedWords.map(w => `
+    const wordsHtml = matchedWords.map(w => {
+      const wMeaning = curLang === 'ku'
+        ? (w.ku || w.de)
+        : (curLang === 'en' ? (w.en || '<span style="color:#94a3b8;font-style:italic;">English translation not yet available.</span>') : w.de);
+      return `
       <div class="neo3d-card" style="display: flex; justify-content: space-between; align-items: center; gap: 10px; border-left: 3px solid #f59e0b;">
         <div>
           <div style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;">
@@ -1308,7 +1325,7 @@
             <span style="font-size: 0.8rem; color: #38bdf8; font-weight: 700;">[${w.translit}]</span>
             <span style="font-size: 0.72rem; background: rgba(255,255,255,0.08); color: #cbd5e1; padding: 2px 7px; border-radius: 8px;">Wurzel: ${w.root}</span>
           </div>
-          <div style="font-size: 0.86rem; color: #f8fafc; font-weight: 700; margin-top: 3px;">${w.de}</div>
+          <div style="font-size: 0.86rem; color: #f8fafc; font-weight: 700; margin-top: 3px;">${wMeaning}</div>
         </div>
         ${w.surah ? `
           <button onclick="jumpToBookmarkedVerse(${w.surah}, ${w.ayah || 1})" class="neo3d-pill-btn" style="padding: 6px 10px; font-size: 0.75rem;">
@@ -1316,7 +1333,8 @@
           </button>
         ` : ''}
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     const surahsHtml = matchedSurahs.slice(0, q ? 30 : 114).map(s => {
       return `
@@ -1344,7 +1362,7 @@
             <span style="font-size: 0.75rem; color: #fef08a;">Öffnen ➔</span>
           </div>
           <div style="font-family: var(--quran-font); font-size: 1.35rem; color: #fef08a; direction: rtl; text-align: right; margin-bottom: 4px;">${v.ar}</div>
-          <div style="font-size: 0.82rem; color: #cbd5e1;">${v.de || ''}</div>
+          <div style="font-size: 0.82rem; color: #cbd5e1;">${formatVerseTrans(v)}</div>
         </div>
       `;
     }).join('');
@@ -1513,7 +1531,17 @@
           <div style="font-family: var(--quran-font); font-size: 1.5rem; color: #fef08a; direction: rtl; text-align: right; background: rgba(0,0,0,0.28); padding: 12px 14px; border-radius: 12px;">
             ${vObj.ar || item.ar || ''}
           </div>
-          ${vObj.de ? `<div style="font-size: 0.85rem; color: #cbd5e1;">${vObj.de}</div>` : ''}
+          ${(function () {
+            const archLang = localStorage.getItem('quran_app_language') || window.currentAppLanguage || 'ku';
+            if (archLang === 'en') {
+              return `<div style="font-size: 0.85rem; color: #cbd5e1;">${vObj.en || '<span style="color:#94a3b8;font-style:italic;">English translation not yet available.</span>'}</div>`;
+            }
+            if (archLang === 'ku') {
+              const kt = (window.KURDISH_TAFSIR_DATA && window.KURDISH_TAFSIR_DATA[item.surahNum]?.[item.num]) || vObj.ku || vObj.de || '';
+              return kt ? `<div style="font-size: 0.85rem; color: #cbd5e1;">${kt}</div>` : '';
+            }
+            return vObj.de ? `<div style="font-size: 0.85rem; color: #cbd5e1;">${vObj.de}</div>` : '';
+          })()}
         </div>
       `;
     }).join('');
@@ -2867,7 +2895,10 @@
         const verses = QURAN_ALL_PAGES[p] || [];
         for (let i = 0; i < verses.length && corpusMatches.length < 12; i++) {
           const v = verses[i];
-          if ((v.de && v.de.toLowerCase().includes(q)) || (qAr.length >= 2 && normalizeArabicSearch(v.ar).includes(qAr))) {
+          const matchesText = lang === 'en'
+            ? (v.en && v.en.toLowerCase().includes(q))
+            : (v.de && v.de.toLowerCase().includes(q));
+          if (matchesText || (qAr.length >= 2 && normalizeArabicSearch(v.ar).includes(qAr))) {
             const firstWord = (v.ar || '').split(/\s+/)[0] || v.ar;
             corpusMatches.push({
               ar: firstWord,
@@ -2875,7 +2906,7 @@
               root: `Seite ${p}`,
               freq: `${v.surahNum}:${v.num}`,
               de: v.de,
-              en: v.de,
+              en: v.en || null,
               ku: (window.KURDISH_TAFSIR_DATA && window.KURDISH_TAFSIR_DATA[v.surahNum]?.[v.num]) || v.de,
               exAr: v.ar,
               surah: v.surahNum,
@@ -2893,7 +2924,9 @@
     }
 
     container.innerHTML = displayList.map(w => {
-      const meaning = lang === 'ku' ? (w.ku || w.de) : (lang === 'en' ? (w.en || w.de) : w.de);
+      const meaning = lang === 'ku'
+        ? (w.ku || w.de)
+        : (lang === 'en' ? (w.en || '<span style="color: #94a3b8; font-style: italic;">English translation not yet available.</span>') : w.de);
       return `
         <div class="neo3d-card" style="display: flex; flex-direction: column; gap: 10px;">
           <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 10px;">
@@ -4308,7 +4341,7 @@
       // 1. GRID / LIST VIEW (All cards with audio and counter)
       const cardsHtml = filteredDuas.map((item, idx) => {
         const itemTitle = isKu ? (item.titleKu || item.titleAr) : (isFa ? (item.titleFa || item.titleAr) : (lang === 'en' ? (item.titleEn || item.titleAr) : (item.titleDe || item.titleAr)));
-        const itemTrans = isKu ? (item.ku || item.en || item.de) : (isFa ? (item.fa || item.en || item.de) : (lang === 'en' ? item.en : (item.de || item.en)));
+        const itemTrans = isKu ? (item.ku || item.de) : (isFa ? (item.fa || item.de) : (lang === 'en' ? (item.en || 'English translation not yet available.') : (item.de || '')));
         const isPlaying = (spiritualAudioPlaying && activeDuaAudioId === item.id);
         const currentCount = (window.duaCardCounters && window.duaCardCounters[item.id]) || 0;
 
@@ -4370,7 +4403,7 @@
     } else {
       // 2. FOCUS READER MODE (Page-by-page single view)
       const dTitle = isKu ? (d.titleKu || d.titleAr) : (isFa ? (d.titleFa || d.titleAr) : (lang === 'en' ? (d.titleEn || d.titleAr) : (d.titleDe || d.titleAr)));
-      const dTrans = isKu ? (d.ku || d.en || d.de) : (isFa ? (d.fa || d.en || d.de) : (lang === 'en' ? d.en : (d.de || d.en)));
+      const dTrans = isKu ? (d.ku || d.de) : (isFa ? (d.fa || d.de) : (lang === 'en' ? (d.en || 'English translation not yet available.') : (d.de || '')));
       const isPlaying = (spiritualAudioPlaying && activeDuaAudioId === d.id);
 
       contentHtml = `

@@ -846,7 +846,9 @@ function renderDedicatedDictionary(query) {
   }
 
   container.innerHTML = filtered.map(w => {
-    const meaning = lang === 'ku' ? w.ku : (lang === 'en' ? w.en : w.de);
+    const meaning = lang === 'ku'
+      ? (w.ku || w.de)
+      : (lang === 'en' ? (w.en || '<span style="color: #94a3b8; font-style: italic;">English translation not yet available.</span>') : w.de);
     return `
       <div style="background: rgba(18, 14, 11, 0.88); border: 1px solid rgba(229, 184, 76, 0.2); border-radius: 14px; padding: 14px 16px; display: flex; justify-content: space-between; align-items: center; transition: all 0.2s; box-shadow: 0 4px 12px rgba(0,0,0,0.25);">
         <div>
@@ -1164,7 +1166,9 @@ function renderDedicatedDhikr() {
     arEl.textContent = d.arabic;
   }
   if (transEl) {
-    transEl.textContent = lang === 'ku' ? (d.ku || d.de) : (lang === 'en' ? (d.en || d.de) : d.de);
+    transEl.textContent = lang === 'ku'
+      ? (d.ku || d.de)
+      : (lang === 'en' ? (d.en || 'English translation not yet available.') : d.de);
   }
   if (countEl) countEl.textContent = currentDhikrCounter;
   if (targetEl) targetEl.textContent = `/ ${d.targetCount || 3}`;

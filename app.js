@@ -1050,7 +1050,7 @@ function renderWordStudio() {
       isKuClass = 'kurdish-text';
     } else if (curLang === 'en') {
       transLabel = '<i class="fa-solid fa-book-quran"></i> Translation (English):';
-      transText = v.en || v.de || '—';
+      transText = v.en || '<span style="color: #94a3b8; font-style: italic;">English translation not yet available.</span>';
     }
 
     const repKey = `${v.surahNum}:${v.num}`;
@@ -1794,7 +1794,12 @@ function renderHifzArchive() {
       </div>
 
       <div class="studio-translation-box">
-        <div class="studio-translation-text">${v.de || ''}</div>
+        <div class="studio-translation-text">${(function () {
+          const l = localStorage.getItem('quran_app_language') || 'ku';
+          if (l === 'en') return v.en || '<span style="color: #94a3b8; font-style: italic;">English translation not yet available.</span>';
+          if (l === 'ku') return ((typeof KURDISH_TAFSIR_DATA !== 'undefined' && KURDISH_TAFSIR_DATA[v.surahNum] && KURDISH_TAFSIR_DATA[v.surahNum][v.num]) || v.ku || v.de || '');
+          return v.de || '';
+        })()}</div>
       </div>
     `;
     container.appendChild(card);
@@ -1934,7 +1939,16 @@ function renderRepetitionDisplay() {
   }
 
   const deText = document.getElementById('repGermanDisplay');
-  if (deText) deText.textContent = v.de || '';
+  if (deText) {
+    const repLang = localStorage.getItem('quran_app_language') || 'ku';
+    if (repLang === 'en') {
+      deText.textContent = v.en || 'English translation not yet available.';
+    } else if (repLang === 'ku') {
+      deText.textContent = (typeof KURDISH_TAFSIR_DATA !== 'undefined' && KURDISH_TAFSIR_DATA[v.surahNum] && KURDISH_TAFSIR_DATA[v.surahNum][v.num]) || v.ku || v.de || '';
+    } else {
+      deText.textContent = v.de || '';
+    }
+  }
 
   const surahTitle = document.getElementById('repSurahTitle');
   if (surahTitle) surahTitle.textContent = `Sure ${v.surahNum} · Vers ${v.num}`;
