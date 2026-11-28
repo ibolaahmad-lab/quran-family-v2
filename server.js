@@ -3,13 +3,14 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const PORT = 8081;
+const PORT = Number(process.env.PORT) || 8082;
 const ROOT = __dirname;
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.htm': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.ico': 'image/x-icon',

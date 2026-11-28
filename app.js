@@ -1,14 +1,14 @@
-// Clear only outdated app caches while preserving Offline Quran AI model ('transformers-cache')
+// Clear only outdated V2 app caches while preserving V1 caches, audio caches & Offline Quran AI model ('transformers-cache')
 try {
   if (window.caches) {
     caches.keys().then(keys => keys.forEach(k => {
-      if (k !== 'transformers-cache' && !k.includes('v20261126_sunni_v16') && !k.includes('quran-audio')) {
+      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r1') {
         caches.delete(k);
       }
     }));
   }
 } catch (e) {}
-﻿/**
+/**
  * QURAN HIFZ MASTER - PROFESSIONAL ENGINE (app.js)
  * Architecture: Clean, Event-Driven, Fully Offline-Capable
  */

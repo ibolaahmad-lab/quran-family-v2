@@ -1155,7 +1155,7 @@
 
   function getOrCreateOfflineWorker() {
     if (offlineWorker) return offlineWorker;
-    offlineWorker = new Worker('quran_offline_whisper_worker.js?v=20261126_sunni_v16', { type: 'module' });
+    offlineWorker = new Worker('quran_offline_whisper_worker.js?v=20261128_v2_r1', { type: 'module' });
 
     offlineWorker.onmessage = (e) => {
       const msg = e.data || {};

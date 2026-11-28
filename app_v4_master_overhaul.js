@@ -67,11 +67,7 @@
     const target = map[name] || name;
 
     if (!skipHistoryPush) {
-      if (target === 'home') {
-        window.appNavStack = ['home'];
-      } else {
-        pushNavHistory(target);
-      }
+      pushNavHistory(target);
     }
 
     if (typeof baseSwitchTab === 'function') {
@@ -158,6 +154,10 @@
 
       // 3. If any modal overlay is open (Settings, Surah Picker, Prayer Times, Tafsir Picker, Category Hub, Design Sheet, Nami Modal, etc.), close it
       const modalIds = [
+        'hujraInAppPlayerModal',
+        'hujraLessonsModal',
+        'voiceEngineModal',
+        'dalailSettingsModal',
         'appSettingsModal',
         'surahPickerModal',
         'prayerSettingsModal',
@@ -166,6 +166,8 @@
         'namiPdfModal',
         'typographyModal',
         'khatmPlannerModal',
+        'dhikrDuaModal',
+        'quranDictionaryModal',
         'quranSearchModal',
         'bookmarksModal',
         'tajweedAcademyModal',
@@ -975,13 +977,34 @@
   };
 
   let isOfflineDownloading = false;
+  let offlineDownloadAbortController = null;
+
+  function cancelOfflineQariDownload() {
+    if (offlineDownloadAbortController) {
+      try { offlineDownloadAbortController.abort(); } catch (e) {}
+      offlineDownloadAbortController = null;
+    }
+    isOfflineDownloading = false;
+  }
+  window.cancelOfflineQariDownload = cancelOfflineQariDownload;
+
   async function startOfflineQariDownload() {
-    if (isOfflineDownloading) return;
     const qariSel = document.getElementById('settingsOfflineQariSelect');
     const scopeSel = document.getElementById('settingsOfflineScopeSelect');
     const statusEl = document.getElementById('offlineDownloadStatusText');
     const barFill = document.getElementById('offlineDownloadProgressBar');
     const btn = document.getElementById('offlineDownloadStartBtn');
+    const btnText = document.getElementById('settingsOfflineBtnText');
+    const origBtnLabel = btnText ? btnText.textContent : 'Jetzt für Offline-Nutzung herunterladen';
+
+    // Clicking again while downloading cleanly cancels
+    if (isOfflineDownloading) {
+      cancelOfflineQariDownload();
+      if (statusEl) statusEl.textContent = '⏹️ داگرتن وەستێنرا (Download abgebrochen).';
+      if (btnText) btnText.textContent = origBtnLabel;
+      if (btn) btn.style.background = 'linear-gradient(135deg, #10b981, #059669)';
+      return;
+    }
 
     const qari = qariSel ? qariSel.value : ((window.state && window.state.qari) || 'Alafasy_128kbps');
     const scope = scopeSel ? scopeSel.value : 'current';
@@ -1011,12 +1034,27 @@
     }
 
     isOfflineDownloading = true;
-    if (btn) btn.disabled = true;
+    offlineDownloadAbortController = new AbortController();
+    const signal = offlineDownloadAbortController.signal;
+    if (btn) btn.style.background = 'linear-gradient(135deg, #ef4444, #b91c1c)';
+    if (btnText) btnText.textContent = '⏹️ ڕاگرتنی داگرتن (Abbrechen)';
+
+    const resetBtnUI = () => {
+      isOfflineDownloading = false;
+      offlineDownloadAbortController = null;
+      if (btn) {
+        btn.disabled = false;
+        btn.style.background = 'linear-gradient(135deg, #10b981, #059669)';
+      }
+      if (btnText) btnText.textContent = origBtnLabel;
+    };
 
     // Special handler: Mansour Al-Salimi (Surah-level files)
     if (qari === 'Mansour_Al_Salimi') {
       let completedSurahs = 0;
+      let failedSurahs = 0;
       for (let i = 0; i < surahsToDownload.length; i++) {
+        if (signal.aborted || !isOfflineDownloading) break;
         const sId = surahsToDownload[i];
         const sStr = String(sId).padStart(3, '0');
         const key = `Mansour_Al_Salimi_${sStr}`;
@@ -1028,32 +1066,48 @@
           statusEl.textContent = `داگرتنی دەنگی مەنسوور ئەلسالمی: سورة ${sName} (${i + 1} / ${surahsToDownload.length})...`;
         }
 
-        if (!window.offlineAudioMemoryBlobs[key]) {
+        if (window.offlineAudioMemoryBlobs[key]) {
+          completedSurahs++;
+        } else {
           try {
-            const resp = await fetch(cdnUrl);
+            const resp = await fetch(cdnUrl, { signal });
             if (resp.ok) {
               const blob = await resp.blob();
-              window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
-              await saveAyahBlobToDB(key, blob);
+              if (blob && blob.size > 0) {
+                window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
+                await saveAyahBlobToDB(key, blob);
+                completedSurahs++;
+              } else {
+                failedSurahs++;
+              }
+            } else {
+              failedSurahs++;
             }
-          } catch(err) {
+          } catch (err) {
+            if (signal.aborted) break;
+            failedSurahs++;
             console.warn('Salimi download error:', err);
           }
         }
-        completedSurahs++;
-        const pct = Math.round((completedSurahs / surahsToDownload.length) * 100);
+        const pct = Math.round(((completedSurahs + failedSurahs) / surahsToDownload.length) * 100);
         if (barFill) barFill.style.width = pct + '%';
       }
 
-      isOfflineDownloading = false;
-      if (btn) btn.disabled = false;
+      const wasAborted = signal.aborted;
+      resetBtnUI();
       const totalSaved = Object.keys(window.offlineAudioMemoryBlobs).length;
       updateOfflineAudioStatusBadge(totalSaved);
+      if (wasAborted) return;
+
       if (statusEl) {
-        statusEl.textContent = `✅ داگرتن تەواو بوو! دەنگی مەنسوور ئەلسالمی بۆ ${completedSurahs} سورەت بە سەرکەوتوویی پاشەکەوت کرا.`;
+        statusEl.textContent = failedSurahs === 0
+          ? `✅ داگرتن تەواو بوو! دەنگی مەنسوور ئەلسالمی بۆ ${completedSurahs} سورەت بە سەرکەوتوویی پاشەکەوت کرا.`
+          : `⚠️ ${completedSurahs} سورەت پاشەکەوت کرا، ${failedSurahs} شکستی هێنا (ئینتەرنێت بپشکنە).`;
       }
       if (typeof showToast === 'function') {
-        showToast(`✅ ${completedSurahs} سورەت بۆ بەکارهێنانی ئۆفلاین پاشەکەوت کرا!`);
+        showToast(failedSurahs === 0
+          ? `✅ ${completedSurahs} سورەت بۆ بەکارهێنانی ئۆفلاین پاشەکەوت کرا!`
+          : `⚠️ ${completedSurahs} سورەت پاشەکەوت کرا (${failedSurahs} هەڵە)`);
       }
       return;
     }
@@ -1070,13 +1124,14 @@
     });
 
     if (queue.length === 0) {
-      isOfflineDownloading = false;
-      if (btn) btn.disabled = false;
+      resetBtnUI();
       return;
     }
 
     let completed = 0;
+    let failed = 0;
     for (let i = 0; i < queue.length; i++) {
+      if (signal.aborted || !isOfflineDownloading) break;
       const item = queue[i];
       const sStr = String(item.surah).padStart(3, '0');
       const aStr = String(item.ayah).padStart(3, '0');
@@ -1087,32 +1142,47 @@
         statusEl.textContent = `داگرتن: سورة ${item.surah}:${item.ayah} (${i + 1} / ${queue.length})...`;
       }
 
-      if (!window.offlineAudioMemoryBlobs[key]) {
+      if (window.offlineAudioMemoryBlobs[key]) {
+        completed++;
+      } else {
         try {
-          const resp = await fetch(cdnUrl);
+          const resp = await fetch(cdnUrl, { signal });
           if (resp.ok) {
             const blob = await resp.blob();
-            window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
-            await saveAyahBlobToDB(key, blob);
+            if (blob && blob.size > 0) {
+              window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
+              await saveAyahBlobToDB(key, blob);
+              completed++;
+            } else {
+              failed++;
+            }
+          } else {
+            failed++;
           }
         } catch (err) {
-          // Fallback
+          if (signal.aborted) break;
+          failed++;
         }
       }
-      completed++;
-      const pct = Math.round((completed / queue.length) * 100);
+      const pct = Math.round(((completed + failed) / queue.length) * 100);
       if (barFill) barFill.style.width = pct + '%';
     }
 
-    isOfflineDownloading = false;
-    if (btn) btn.disabled = false;
+    const wasAborted = signal.aborted;
+    resetBtnUI();
     const totalSaved = Object.keys(window.offlineAudioMemoryBlobs).length;
     updateOfflineAudioStatusBadge(totalSaved);
+    if (wasAborted) return;
+
     if (statusEl) {
-      statusEl.textContent = `✅ داگرتن تەواو بوو! دەنگی قورئانخوێن بە سەرکەوتوویی پاشەکەوت کرا.`;
+      statusEl.textContent = failed === 0
+        ? `✅ داگرتن تەواو بوو! ${completed} ئایەت بە سەرکەوتوویی پاشەکەوت کرا.`
+        : `⚠️ ${completed} ئایەت پاشەکەوت کرا، ${failed} شکستی هێنا (ئینتەرنێت بپشکنە).`;
     }
     if (typeof showToast === 'function') {
-      showToast(`✅ ${completed} ئایەت بۆ بەکارهێنانی ئۆفلاین پاشەکەوت کرا!`);
+      showToast(failed === 0
+        ? `✅ ${completed} ئایەت بۆ بەکارهێنانی ئۆفلاین پاشەکەوت کرا!`
+        : `⚠️ ${completed} ئایەت پاشەکەوت کرا (${failed} هەڵە)`);
     }
   }
   window.startOfflineQariDownload = startOfflineQariDownload;
@@ -2648,15 +2718,10 @@
           }
 
           if (!cachedNamiPdfDocs[vol]) {
-            const isFileProto = window.location.protocol === 'file:';
-            const pdfUrl = isFileProto
-              ? ('file:///C:/Users/Ibo/Desktop/Quran_App_Desktop/' + cfg.file)
-              : cfg.file;
+            const pdfUrl = cfg.file;
 
             if (pdfjsLib.GlobalWorkerOptions) {
-              pdfjsLib.GlobalWorkerOptions.workerSrc = isFileProto
-                ? 'file:///C:/Users/Ibo/Desktop/Quran_App_Desktop/pdf.worker.min.js'
-                : 'pdf.worker.min.js';
+              pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
             }
 
             // Load PDF bytes locally into memory as Uint8Array - completely eliminates range 206 negotiation errors
