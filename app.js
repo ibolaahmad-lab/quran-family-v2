@@ -2,7 +2,7 @@
 try {
   if (window.caches) {
     caches.keys().then(keys => keys.forEach(k => {
-      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r4') {
+      if (k.startsWith('quran-karim-v2-cache-') && k !== 'quran-karim-v2-cache-v20261128_v2_r5') {
         caches.delete(k);
       }
     }));
@@ -298,11 +298,41 @@ function tajweedClassify(items) {
   return items;
 }
 
+function protectArabicLigatures(items) {
+  // 1. Protect sacred Allah ligature (ٱللَّه / لِلَّه): never split ٱ from للَّه
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].type !== 'c') continue;
+    const c0 = items[i], c1 = items[i + 1], c2 = items[i + 2], c3 = items[i + 3];
+    if (c0.base === 'ٱ' && c1 && c1.type === 'c' && c1.base === 'ل' && c2 && c2.type === 'c' && c2.base === 'ل' && c2.marks.includes('\u0651') && c3 && c3.type === 'c' && (c3.base === 'ه' || c3.base === 'ة')) {
+      c0.cls = null; c1.cls = null; c2.cls = null; c3.cls = null;
+    }
+    // 2. Protect mandatory Lam-Alef ligature (ل + ا/أ/إ/آ/ٱ): keep both clusters in same span class
+    if (c0.base === 'ل' && c1 && c1.type === 'c' && /^[اأإآٱ]$/.test(c1.base)) {
+      if (c1.cls === 'tj-madd') c0.cls = 'tj-madd';
+      else if (c1.cls === 'tj-silent') c1.cls = c0.cls;
+    }
+  }
+  return items;
+}
+
 function applyTajweedMarkup(text) {
   if (!text) return '';
   const clean = cleanArabicText(text);
-  const items = tajweedClassify(tajweedTokenize(clean));
-  return items.map(it => it.cls ? `<span class="${it.cls}">${it.text}</span>` : it.text).join('');
+  const items = protectArabicLigatures(tajweedClassify(tajweedTokenize(clean)));
+  // Merge adjacent clusters that share the exact same Tajweed class to minimize inline DOM spans
+  let out = '';
+  let activeCls = null;
+  for (const it of items) {
+    const cls = (it.type === 'c') ? (it.cls || null) : null;
+    if (cls !== activeCls) {
+      if (activeCls) out += '</span>';
+      if (cls) out += '<span class="' + cls + '">';
+      activeCls = cls;
+    }
+    out += it.text;
+  }
+  if (activeCls) out += '</span>';
+  return out;
 }
 window.applyTajweedMarkup = applyTajweedMarkup;
 
@@ -4283,11 +4313,11 @@ function setQuranFont(fontName) {
   // Apply authentic selected font family to :root dynamically
   let fontStack = '';
   if (fontName === 'KFGQPC Uthman Taha Naskh') {
-    fontStack = `'QuranMarkFix', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
+    fontStack = `'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'Amiri Quran') {
     fontStack = `'Amiri Quran', 'Scheherazade New', serif`;
   } else if (fontName === 'UthmanicHafs') {
-    fontStack = `'QuranMarkFix', 'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
+    fontStack = `'UthmanicHafs', 'KFGQPC Uthman Taha Naskh', 'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'Scheherazade New') {
     fontStack = `'Scheherazade New', 'Amiri Quran', serif`;
   } else if (fontName === 'IndoPak') {
