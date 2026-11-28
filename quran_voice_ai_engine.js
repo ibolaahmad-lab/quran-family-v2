@@ -38,6 +38,10 @@
   } catch (e) {}
 
   let isCurrentlyListening = false;
+  let isFlushingQueue = false;
+  let flushSafetyTimer = null;
+  let captureBootId = 0;
+  let sessionFlushToken = 0;
   let activeCallbacks = null;
 
   // Live 16kHz PCM WebAudio pipeline state (shared by groq_whisper & local_whisper)
@@ -54,9 +58,13 @@
   let speechStartMs = 0;
   let lastVoiceMs = 0;
   let peakChunkRms = 0;
+  let nextChunkHasOverlap = false;
+  let prevEmittedTokens = [];
   let dispatchSeqCounter = 0;
   let nextExpectedSeq = 1;
   const pendingSeqResults = new Map();
+  const overlapSeqSet = new Set();
+  const activeFetchControllers = new Set();
 
   // Offline Web Worker state
   let offlineWorker = null;
@@ -675,18 +683,45 @@
   // 3. 16kHz PCM LIVE AUDIO RECORDER & RIFF WAV ENCODER (Zero WebM Bugs!)
   // =========================================================================
   function downsampleTo16k(inputFloat32, inputSampleRate) {
+    if (!inputFloat32 || inputFloat32.length === 0) {
+      return new Float32Array(0);
+    }
     if (inputSampleRate === 16000) {
       return new Float32Array(inputFloat32);
     }
+    const inLen = inputFloat32.length;
     const ratio = inputSampleRate / 16000;
-    const outLength = Math.round(inputFloat32.length / ratio);
+    const outLength = Math.max(1, Math.round(inLen / ratio));
     const out = new Float32Array(outLength);
+
+    if (ratio > 1.05) {
+      // Anti-aliasing symmetric triangular (Bartlett) FIR low-pass filter (~8kHz Nyquist cutoff)
+      const radius = ratio;
+      for (let i = 0; i < outLength; i++) {
+        const center = (i + 0.5) * ratio - 0.5;
+        const start = Math.max(0, Math.ceil(center - radius));
+        const end = Math.min(inLen - 1, Math.floor(center + radius));
+        let sum = 0;
+        let wSum = 0;
+        for (let k = start; k <= end; k++) {
+          const w = 1 - Math.abs(k - center) / radius;
+          if (w > 0) {
+            sum += inputFloat32[k] * w;
+            wSum += w;
+          }
+        }
+        out[i] = wSum > 0 ? (sum / wSum) : (inputFloat32[Math.min(inLen - 1, Math.max(0, Math.round(center)))] || 0);
+      }
+      return out;
+    }
+
+    // Upsampling fallback (< 16kHz hardware) via linear interpolation
     for (let i = 0; i < outLength; i++) {
       const pos = i * ratio;
       const idx = Math.floor(pos);
       const frac = pos - idx;
       const s0 = inputFloat32[idx] || 0;
-      const s1 = inputFloat32[Math.min(idx + 1, inputFloat32.length - 1)] || 0;
+      const s1 = inputFloat32[Math.min(idx + 1, inLen - 1)] || 0;
       out[i] = s0 + frac * (s1 - s0);
     }
     return out;
@@ -737,32 +772,101 @@
     return new Blob([buffer], { type: 'audio/wav' });
   }
 
-  function emitOrderedTranscript(seq, rawText, callbacks) {
+  function clearFlushState() {
+    isFlushingQueue = false;
+    window._qvai_flushing = false;
+    if (flushSafetyTimer) {
+      clearTimeout(flushSafetyTimer);
+      flushSafetyTimer = null;
+    }
+  }
+
+  function abortInFlightCloudRequests() {
+    for (const ctrl of activeFetchControllers) {
+      try { ctrl.abort(); } catch (e) {}
+    }
+    activeFetchControllers.clear();
+  }
+
+  function deduplicateOverlapBoundary(prevTokens, curTokens) {
+    if (!prevTokens || prevTokens.length === 0 || !curTokens || curTokens.length === 0) {
+      return curTokens;
+    }
+    const maxOverlap = Math.min(2, prevTokens.length, curTokens.length);
+    for (let len = maxOverlap; len >= 1; len--) {
+      let allMatch = true;
+      for (let j = 0; j < len; j++) {
+        const pNorm = normalizeQuranWord(prevTokens[prevTokens.length - len + j]);
+        const cNorm = normalizeQuranWord(curTokens[j]);
+        if (!pNorm || !cNorm || !doQuranWordsMatch(cNorm, pNorm)) {
+          allMatch = false;
+          break;
+        }
+      }
+      if (allMatch) {
+        return curTokens.slice(len);
+      }
+    }
+    return curTokens;
+  }
+
+  function emitOrderedTranscript(seq, rawText, callbacks, token) {
+    if (typeof token === 'number' && token !== sessionFlushToken) {
+      return;
+    }
     pendingSeqResults.set(seq, rawText);
     while (pendingSeqResults.has(nextExpectedSeq)) {
-      const txt = pendingSeqResults.get(nextExpectedSeq);
-      pendingSeqResults.delete(nextExpectedSeq);
+      const curSeq = nextExpectedSeq;
+      const txt = pendingSeqResults.get(curSeq);
+      pendingSeqResults.delete(curSeq);
       nextExpectedSeq++;
-      if (txt && isCurrentlyListening) {
-        const cleanTokens = tokenizeQuranText(txt);
-        const cleanPhrase = cleanTokens.join(' ');
+
+      const wasOverlap = overlapSeqSet.has(curSeq);
+      overlapSeqSet.delete(curSeq);
+
+      if (txt && (isCurrentlyListening || isFlushingQueue)) {
+        let cleanTokens = tokenizeQuranText(txt);
+        if (wasOverlap && cleanTokens.length > 0 && prevEmittedTokens.length > 0) {
+          cleanTokens = deduplicateOverlapBoundary(prevEmittedTokens, cleanTokens);
+        }
         if (cleanTokens.length > 0) {
-          if (callbacks.onDeltaTokens) {
+          prevEmittedTokens = cleanTokens.slice(-3);
+          const cleanPhrase = cleanTokens.join(' ');
+          if (callbacks && callbacks.onDeltaTokens) {
             callbacks.onDeltaTokens(cleanTokens, true, txt);
           }
-          if (callbacks.onTranscript) {
+          if (callbacks && callbacks.onTranscript) {
             callbacks.onTranscript(cleanPhrase, true, cleanTokens, txt);
           }
         }
       }
     }
+
+    if (!isCurrentlyListening && isFlushingQueue && nextExpectedSeq > dispatchSeqCounter) {
+      clearFlushState();
+      if (callbacks && callbacks.onEnd) {
+        try { callbacks.onEnd(); } catch (e) {}
+      }
+    }
   }
 
   async function startLivePcmCapture(mode, callbacks) {
+    const myBootId = ++captureBootId;
+    const myFlushToken = ++sessionFlushToken;
+
+    clearFlushState();
+    abortInFlightCloudRequests();
+    if (offlineWorker) {
+      try { offlineWorker.postMessage({ type: 'clear_queue' }); } catch (e) {}
+    }
     cleanupAudioPipeline();
+
     dispatchSeqCounter = 0;
     nextExpectedSeq = 1;
     pendingSeqResults.clear();
+    overlapSeqSet.clear();
+    nextChunkHasOverlap = false;
+    prevEmittedTokens = [];
     pcmChunks16k = [];
     pcmSampleCount = 0;
     preRollBuffer = new Float32Array(0);
@@ -774,11 +878,12 @@
 
     if (mode === 'local_whisper') {
       const ok = await ensureOfflineWorkerReady(callbacks);
-      if (!ok) return;
+      if (!ok || myBootId !== captureBootId) return;
     }
 
+    let acquiredStream = null;
     try {
-      micStream = await navigator.mediaDevices.getUserMedia({
+      acquiredStream = await navigator.mediaDevices.getUserMedia({
         audio: {
           channelCount: 1,
           echoCancellation: true,
@@ -787,17 +892,33 @@
         }
       });
     } catch (err) {
+      if (myBootId !== captureBootId) return;
       console.warn('[QuranVoiceAI] Mic permission error:', err);
       isCurrentlyListening = false;
-      if (callbacks.onError) callbacks.onError('not-allowed');
+      if (callbacks && callbacks.onError) callbacks.onError('not-allowed');
       return;
     }
 
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    audioCtx = new AudioCtx();
-    if (audioCtx.state === 'suspended') {
-      try { await audioCtx.resume(); } catch (e) {}
+    // Guard against rapid Start/Stop while getUserMedia prompt/device was opening
+    if (myBootId !== captureBootId) {
+      try { acquiredStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      return;
     }
+    micStream = acquiredStream;
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    const createdCtx = new AudioCtx();
+    if (createdCtx.state === 'suspended') {
+      try { await createdCtx.resume(); } catch (e) {}
+    }
+
+    if (myBootId !== captureBootId) {
+      try { acquiredStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      try { createdCtx.close(); } catch (e) {}
+      if (micStream === acquiredStream) micStream = null;
+      return;
+    }
+    audioCtx = createdCtx;
 
     const nativeRate = audioCtx.sampleRate || 48000;
     sourceNode = audioCtx.createMediaStreamSource(micStream);
@@ -806,10 +927,10 @@
     muteGainNode.gain.value = 0;
 
     isCurrentlyListening = true;
-    if (callbacks.onStart) callbacks.onStart();
+    if (callbacks && callbacks.onStart) callbacks.onStart();
 
     processorNode.onaudioprocess = (ev) => {
-      if (!isCurrentlyListening) return;
+      if (!isCurrentlyListening || myBootId !== captureBootId) return;
       const input = ev.inputBuffer.getChannelData(0);
       const chunk16k = downsampleTo16k(input, nativeRate);
 
@@ -821,8 +942,8 @@
       const rms = Math.sqrt(sumSq / Math.max(1, chunk16k.length));
       const now = Date.now();
 
-      // Adaptive threshold tracks room noise floor without locking up on laptop fans
-      const voiceThreshold = Math.max(0.010, Math.min(0.038, noiseFloorRms * 2.5));
+      // Lowered 0.007 floor preserves quiet Tajweed endings while still tracking room noise
+      const voiceThreshold = Math.max(0.007, Math.min(0.036, noiseFloorRms * 2.5));
 
       if (rms > voiceThreshold) {
         if (!isSpeechActive) {
@@ -841,15 +962,15 @@
         pcmChunks16k.push(chunk16k);
         pcmSampleCount += chunk16k.length;
 
-        // Continuous unbroken recitation >= 2.7s -> split cleanly at quietest valley in last 450ms
+        // Continuous unbroken recitation >= 5.5s -> split at quietest valley in last 600ms with 250ms overlap
         const speechDur = now - speechStartMs;
-        if (speechDur >= 2700 && pcmSampleCount >= 16000 * 2.2) {
+        if (speechDur >= 5500 && pcmSampleCount >= 16000 * 4.5) {
           const full = mergeFloat32Chunks(pcmChunks16k, pcmSampleCount);
-          const searchStart = Math.max(16000, full.length - 7200); // last 450ms
+          const searchStart = Math.max(16000 * 2, full.length - 9600); // last 600ms
           const win = 800; // 50ms window
           let bestValleyIdx = full.length;
           let minWinEnergy = Infinity;
-          for (let p = searchStart; p + win <= full.length; p += 400) {
+          for (let p = searchStart; p + win <= full.length; p += 320) {
             let e = 0;
             for (let k = p; k < p + win; k++) e += full[k] * full[k];
             if (e < minWinEnergy) {
@@ -858,38 +979,52 @@
             }
           }
           const toSend = full.slice(0, bestValleyIdx);
-          const tail = full.slice(bestValleyIdx);
+          const overlapSamples = 4000; // 250ms overlap prevents mid-word / Madd vowel clipping
+          const overlapStart = Math.max(0, bestValleyIdx - overlapSamples);
+          const tail = full.slice(overlapStart);
+          const curWasOverlap = nextChunkHasOverlap;
+
           pcmChunks16k = tail.length > 0 ? [tail] : [];
           pcmSampleCount = tail.length;
-          speechStartMs = now;
+          speechStartMs = now - Math.round((tail.length / 16000) * 1000);
           const capturedPeak = peakChunkRms;
           peakChunkRms = rms;
-          dispatchPcmUtterance(mode, toSend, capturedPeak, callbacks);
+          nextChunkHasOverlap = true;
+
+          dispatchPcmUtterance(mode, toSend, capturedPeak, callbacks, {
+            isOverlap: curWasOverlap,
+            flushToken: myFlushToken
+          });
         }
       } else {
         if (isSpeechActive) {
           pcmChunks16k.push(chunk16k);
           pcmSampleCount += chunk16k.length;
           const silenceDur = now - lastVoiceMs;
-          // 520ms breath pause -> immediately dispatch utterance!
-          if (silenceDur >= 520) {
+          // 750ms breath pause -> natural Hafs/Tarteel pause tolerance without cutting Madd
+          if (silenceDur >= 750) {
             const full = mergeFloat32Chunks(pcmChunks16k, pcmSampleCount);
             const capturedPeak = peakChunkRms;
+            const curWasOverlap = nextChunkHasOverlap;
             pcmChunks16k = [];
             pcmSampleCount = 0;
             isSpeechActive = false;
             peakChunkRms = 0;
-            if (full.length >= 4800) { // >= 0.30s
-              dispatchPcmUtterance(mode, full, capturedPeak, callbacks);
+            nextChunkHasOverlap = false;
+            if (full.length >= 3200) { // >= 0.20s
+              dispatchPcmUtterance(mode, full, capturedPeak, callbacks, {
+                isOverlap: curWasOverlap,
+                flushToken: myFlushToken
+              });
             }
           }
         } else {
-          // Adapt noise floor smoothly during silence & keep ~220ms pre-roll so initial consonants are never clipped
+          // Adapt noise floor smoothly during silence & keep ~250ms pre-roll so initial consonants are never clipped
           noiseFloorRms = Math.min(0.018, noiseFloorRms * 0.96 + rms * 0.04);
           const combined = new Float32Array(preRollBuffer.length + chunk16k.length);
           combined.set(preRollBuffer, 0);
           combined.set(chunk16k, preRollBuffer.length);
-          const maxPreRoll = 3520; // 220ms at 16kHz
+          const maxPreRoll = 4000; // 250ms at 16kHz
           preRollBuffer = combined.length > maxPreRoll ? combined.slice(combined.length - maxPreRoll) : combined;
         }
       }
@@ -900,67 +1035,117 @@
     muteGainNode.connect(audioCtx.destination);
   }
 
-  async function dispatchPcmUtterance(mode, float32Samples, peakRms, callbacks) {
-    if (!float32Samples || float32Samples.length < 4000 || peakRms < 0.009) return;
+  function sleepMs(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  async function fetchCloudTranscriptWithRetry(wavBlob, token) {
+    const maxRetries = 2;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      if (token !== sessionFlushToken) return null;
+
+      const fd = new FormData();
+      fd.append('audio', wavBlob, 'recitation.wav');
+
+      const controller = new AbortController();
+      activeFetchControllers.add(controller);
+      const timer = setTimeout(() => controller.abort(), 10000); // 10s per-request timeout
+
+      try {
+        const res = await fetch(GROQ_PROXY_URL, {
+          method: 'POST',
+          body: fd,
+          signal: controller.signal
+        });
+        clearTimeout(timer);
+        activeFetchControllers.delete(controller);
+
+        if (res.ok) {
+          return await res.json();
+        }
+
+        // Exponential backoff on HTTP 429 or transient 502/504 without forcibly switching engines
+        if ((res.status === 429 || res.status === 502 || res.status === 504) && attempt < maxRetries) {
+          let delayMs = 1000 * Math.pow(2, attempt); // 1s, 2s
+          const retryAfter = parseInt(res.headers.get('Retry-After') || '', 10);
+          if (!Number.isNaN(retryAfter) && retryAfter > 0 && retryAfter <= 4) {
+            delayMs = retryAfter * 1000;
+          }
+          await sleepMs(delayMs);
+          continue;
+        }
+
+        console.warn('[QuranVoiceAI Groq Proxy] HTTP status:', res.status);
+        if ((res.status === 401 || res.status === 503) && typeof window.showToast === 'function') {
+          window.showToast('⚠️ سرویس ابری موقتاً در دسترس نیست؛ موتور آفلاین یا مرورگر را امتحان کنید');
+        }
+        return null;
+      } catch (err) {
+        clearTimeout(timer);
+        activeFetchControllers.delete(controller);
+        if (token !== sessionFlushToken) return null;
+        if (attempt < maxRetries) {
+          await sleepMs(1000 * Math.pow(2, attempt));
+          continue;
+        }
+        console.warn('[QuranVoiceAI Groq] Request timeout or network error:', err && err.name ? err.name : err);
+        return null;
+      }
+    }
+    return null;
+  }
+
+  async function dispatchPcmUtterance(mode, float32Samples, peakRms, callbacks, opts = {}) {
+    const minSamples = opts.isFinalFlush ? 2400 : 3200;
+    const minPeak = opts.isFinalFlush ? 0.0065 : 0.0075;
+    if (!float32Samples || float32Samples.length < minSamples || peakRms < minPeak) return;
+
     const seq = ++dispatchSeqCounter;
+    const token = typeof opts.flushToken === 'number' ? opts.flushToken : sessionFlushToken;
+    if (opts.isOverlap) {
+      overlapSeqSet.add(seq);
+    }
 
     if (mode === 'local_whisper') {
-      dispatchToOfflineWorker(seq, float32Samples, callbacks);
+      dispatchToOfflineWorker(seq, float32Samples, callbacks, token);
       return;
     }
 
-    // If offline while Groq selected, seamlessly route to Offline Worker or notify
+    // If offline while Groq selected, seamlessly route to Offline Worker or unblock sequence
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       if (offlineModelReady) {
-        dispatchToOfflineWorker(seq, float32Samples, callbacks);
+        dispatchToOfflineWorker(seq, float32Samples, callbacks, token);
       } else {
-        emitOrderedTranscript(seq, '', callbacks);
+        emitOrderedTranscript(seq, '', callbacks, token);
       }
       return;
     }
 
     const wavBlob = encodeWav16kMono(float32Samples);
-    const fd = new FormData();
-    fd.append('audio', wavBlob, 'recitation.wav');
-
-    try {
-      const res = await fetch(GROQ_PROXY_URL, {
-        method: 'POST',
-        body: fd
-      });
-
-      if (!res.ok) {
-        console.warn('[QuranVoiceAI Groq Proxy] HTTP status:', res.status);
-        emitOrderedTranscript(seq, '', callbacks);
-        if ((res.status === 401 || res.status === 503) && typeof window.showToast === 'function') {
-          window.showToast('⚠️ سرویس ابری موقتاً در دسترس نیست؛ موتور آفلاین یا مرورگر را امتحان کنید');
-        }
-        return;
-      }
-
-      const data = await res.json();
-      let rawText = (data && data.text) ? String(data.text).trim() : '';
-
-      // Filter high no_speech_prob segments
-      if (data && Array.isArray(data.segments) && data.segments.length > 0) {
-        const kept = data.segments
-          .filter(seg => (typeof seg.no_speech_prob !== 'number' || seg.no_speech_prob < 0.68))
-          .map(seg => seg.text || '')
-          .join(' ')
-          .trim();
-        rawText = kept;
-      }
-
-      if (isWhisperHallucination(rawText)) {
-        emitOrderedTranscript(seq, '', callbacks);
-        return;
-      }
-
-      emitOrderedTranscript(seq, rawText, callbacks);
-    } catch (err) {
-      console.warn('[QuranVoiceAI Groq] Network error:', err);
-      emitOrderedTranscript(seq, '', callbacks);
+    const data = await fetchCloudTranscriptWithRetry(wavBlob, token);
+    if (!data) {
+      emitOrderedTranscript(seq, '', callbacks, token);
+      return;
     }
+
+    let rawText = (data && data.text) ? String(data.text).trim() : '';
+
+    // Filter high no_speech_prob segments
+    if (data && Array.isArray(data.segments) && data.segments.length > 0) {
+      const kept = data.segments
+        .filter(seg => (typeof seg.no_speech_prob !== 'number' || seg.no_speech_prob < 0.68))
+        .map(seg => seg.text || '')
+        .join(' ')
+        .trim();
+      rawText = kept;
+    }
+
+    if (isWhisperHallucination(rawText)) {
+      emitOrderedTranscript(seq, '', callbacks, token);
+      return;
+    }
+
+    emitOrderedTranscript(seq, rawText, callbacks, token);
   }
 
   // =========================================================================
@@ -1040,14 +1225,25 @@
     });
   }
 
-  function dispatchToOfflineWorker(seq, float32Samples, callbacks) {
+  function dispatchToOfflineWorker(seq, float32Samples, callbacks, token) {
     const w = getOrCreateOfflineWorker();
     const copy = new Float32Array(float32Samples);
+    let settled = false;
+    const reqTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      pendingWorkerReqs.delete(seq);
+      emitOrderedTranscript(seq, '', callbacks, token);
+    }, 20000);
+
     pendingWorkerReqs.set(seq, (rawText) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(reqTimer);
       if (isWhisperHallucination(rawText)) {
-        emitOrderedTranscript(seq, '', callbacks);
+        emitOrderedTranscript(seq, '', callbacks, token);
       } else {
-        emitOrderedTranscript(seq, rawText, callbacks);
+        emitOrderedTranscript(seq, rawText, callbacks, token);
       }
     });
     w.postMessage({ type: 'transcribe', reqId: seq, audio: copy }, [copy.buffer]);
@@ -1266,6 +1462,7 @@
     setEngine: changeActiveEngine,
     getEnginesList: () => Object.values(ENGINES),
     isListening: () => isCurrentlyListening,
+    isFlushing: () => isFlushingQueue,
     isOfflineReady: () => offlineModelReady,
 
     // Shared Quran Linguistic & Alignment API
@@ -1277,6 +1474,7 @@
     doQuranWordsMatch,
     stripOpeningFormulas,
     createRecitationAligner,
+    downsampleTo16k,
 
     preloadOfflineModel: (tier) => {
       if (tier) {
@@ -1301,18 +1499,43 @@
     },
 
     stopListening: () => {
+      // Cancel any half-opened getUserMedia / AudioContext startup immediately
+      captureBootId++;
       const wasActive = isCurrentlyListening;
+      const savedCallbacks = activeCallbacks;
+      const savedToken = sessionFlushToken;
       isCurrentlyListening = false;
 
-      // Flush any final spoken audio >= 0.3s before closing
-      if (wasActive && pcmSampleCount >= 4800 && activeCallbacks && (activeEngineId === 'groq_whisper' || activeEngineId === 'local_whisper')) {
+      // Flush any final spoken audio >= 0.15s (2400 samples) before closing
+      if (wasActive && pcmSampleCount >= 2400 && savedCallbacks && (activeEngineId === 'groq_whisper' || activeEngineId === 'local_whisper')) {
         const finalPcm = mergeFloat32Chunks(pcmChunks16k, pcmSampleCount);
         const peak = peakChunkRms;
+        const hadOverlap = nextChunkHasOverlap;
         pcmChunks16k = [];
         pcmSampleCount = 0;
-        if (peak >= 0.009) {
-          dispatchPcmUtterance(activeEngineId, finalPcm, peak, activeCallbacks);
+        nextChunkHasOverlap = false;
+        if (peak >= 0.0065) {
+          dispatchPcmUtterance(activeEngineId, finalPcm, peak, savedCallbacks, {
+            isFinalFlush: true,
+            isOverlap: hadOverlap,
+            flushToken: savedToken
+          });
         }
+      }
+
+      // Keep ordered flush open until in-flight worker/cloud sequences finish (up to 6.5s max)
+      if (wasActive && nextExpectedSeq <= dispatchSeqCounter && (activeEngineId === 'groq_whisper' || activeEngineId === 'local_whisper')) {
+        isFlushingQueue = true;
+        window._qvai_flushing = true;
+        if (flushSafetyTimer) clearTimeout(flushSafetyTimer);
+        flushSafetyTimer = setTimeout(() => {
+          clearFlushState();
+          if (savedCallbacks && savedCallbacks.onEnd) {
+            try { savedCallbacks.onEnd(); } catch (e) {}
+          }
+        }, 6500);
+      } else {
+        clearFlushState();
       }
 
       stopNativeGoogleOnly();

@@ -2374,7 +2374,7 @@ window.toggleTarteelRecitation = toggleTarteelRecitation;
 
 // Unified Stateful Delta-Token Stream Handler (Groq Whisper, Tarteel Offline WASM & Google Live)
 function feedTarteelDeltaTokens(deltaTokens, rawDisplayText) {
-  if (!tarteelState.isRecording) return;
+  if (!tarteelState.isRecording && !window._qvai_flushing) return;
   if (!deltaTokens || deltaTokens.length === 0) return;
 
   const liveText = document.getElementById('tarteelSpeechLiveText');

@@ -1814,7 +1814,7 @@
     window.QuranVoiceAI.startListening({
       onStart: () => {},
       onDeltaTokens: (deltaTokens, isFinal, rawText) => {
-        if (!sheikhQuizState.isListening) return;
+        if (!sheikhQuizState.isListening && !window._qvai_flushing) return;
         shownWords = shownWords.concat(deltaTokens);
         if (liveText) liveText.textContent = rawText || shownWords.slice(-14).join(' ');
 
