@@ -21,13 +21,27 @@
     ? window.QURAN_GROQ_PROXY_URL.trim()
     : 'https://quran-voice-proxy.YOUR-SUBDOMAIN.workers.dev/api/transcribe';
 
-  // Proactively purge any legacy key left in browser storage from v1
-  try { localStorage.removeItem('quran_groq_api_key'); } catch (e) {}
+  // Optional user-supplied Groq key: the shipped proxy is a placeholder, so the
+  // cloud engine is enabled either by a real proxy URL or by a key the user pastes
+  // into the engine dialog (kept locally, sent only to api.groq.com).
+  const GROQ_DIRECT_URL = 'https://api.groq.com/openai/v1/audio/transcriptions';
+  const GROQ_KEY_STORAGE = 'quran_groq_api_key';
+  function getGroqKey() {
+    try { return (localStorage.getItem(GROQ_KEY_STORAGE) || '').trim(); } catch (e) { return ''; }
+  }
+  function setGroqKey(key) {
+    try {
+      const k = String(key || '').trim();
+      if (k) localStorage.setItem(GROQ_KEY_STORAGE, k); else localStorage.removeItem(GROQ_KEY_STORAGE);
+    } catch (e) {}
+  }
+  function isCloudConfigured() { return CLOUD_ENGINE_CONFIGURED || !!getGroqKey(); }
 
+  const ENGINES_KNOWN_IDS = ['groq_whisper', 'local_whisper', 'google_speech', 'quran_asr_small', 'tajweedformer', 'whisper_quran_ft'];
   let activeEngineId = 'groq_whisper';
   try {
     const saved = localStorage.getItem(STORAGE_ENGINE_KEY);
-    if (saved && (saved === 'groq_whisper' || saved === 'local_whisper' || saved === 'google_speech')) {
+    if (saved && ENGINES_KNOWN_IDS.indexOf(saved) !== -1) {
       activeEngineId = saved;
     }
   } catch (e) {}
@@ -77,6 +91,73 @@
   let nativeSpeechRec = null;
   let nativeRestartTimer = null;
   let nativeSessionId = 0;
+  let nativeLastEventAt = 0;
+  let nativeRestartAttempt = 0;
+  let nativeWatchdog = null;
+  let nativeReboot = null;
+
+  // V3.1 — the cloud proxy shipped with a placeholder address, so the *default*
+  // engine could never transcribe. Detect that instead of failing silently.
+  const CLOUD_ENGINE_CONFIGURED = !/YOUR-SUBDOMAIN|example\.com|\/\/\s*$/i.test(GROQ_PROXY_URL);
+
+  function isNativeSpeechSupported() {
+    return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  }
+
+  function engineUsable(engineId) {
+    if (engineId === 'groq_whisper') return isCloudConfigured();
+    if (engineId === 'local_whisper') return true; // works after the one-time model download
+    if (engineId === 'google_speech') return isNativeSpeechSupported();
+    // Experimental engines only count as usable once their own adapter proved it.
+    if (engineId === 'quran_asr_small') return !!(window.QuranASR5 && window.QuranASR5.state.small.installed);
+    if (engineId === 'tajweedformer') return !!(window.QuranASR5 && window.QuranASR5.state.tajweed.ready);
+    if (engineId === 'whisper_quran_ft') return !!(window.QuranASR5 && window.QuranASR5.state.whisperFt.endpoint);
+    return false;
+  }
+
+  function pickUsableEngine() {
+    if (engineUsable(activeEngineId)) return activeEngineId;
+    if (isNativeSpeechSupported()) return 'google_speech';
+    if (isCloudConfigured()) return 'groq_whisper';
+    return 'local_whisper';
+  }
+
+  // Never boot on an engine that cannot work: the default cloud proxy ships
+  // unconfigured, which is why "option 1" appeared dead to users.
+  if (!engineUsable(activeEngineId)) {
+    const initialEngine = pickUsableEngine();
+    if (initialEngine !== activeEngineId) {
+      activeEngineId = initialEngine;
+      try { localStorage.setItem(STORAGE_ENGINE_KEY, initialEngine); } catch (e) {}
+    }
+  }
+
+  function asrText(key) {
+    let lang = 'ku';
+    try { lang = window.quran_app_language || localStorage.getItem('quran_app_language') || 'ku'; } catch (e) {}
+    const dict = {
+      switched: {
+        ku: '🎙️ موتۆری دەنگ گۆڕدرا بۆ Google Live — سێرڤەری Whisper ڕێک نەخراوە',
+        ar: '🎙️ تم تغيير محرك الصوت إلى Google Live — خدمة Whisper غير مهيأة',
+        de: '🎙️ Spracherkennung auf Google Live umgestellt — Whisper-Server ist nicht konfiguriert',
+        en: '🎙️ Switched the voice engine to Google Live — the Whisper server is not configured'
+      },
+      unavailable: {
+        ku: '⚠️ موتۆری دەنگ بەردەست نییە؛ Google Chrome بەکاربهێنە یان مۆدێلی ئۆفلاین دابگرە',
+        ar: '⚠️ محرك الصوت غير متاح؛ استخدم Google Chrome أو نزّل النموذج دون اتصال',
+        de: '⚠️ Spracherkennung nicht verfügbar — Google Chrome nutzen oder Offline-Modell laden',
+        en: '⚠️ No speech engine available — use Google Chrome or download the offline model'
+      },
+      micDenied: {
+        ku: '🎤 مۆڵەتی مایک نەدرا. لە ڕێکخستنەکانی وێبگەڕ ڕێگە بدە',
+        ar: '🎤 لم يُسمح بالوصول إلى الميكروفون. اسمح به من إعدادات المتصفح',
+        de: '🎤 Mikrofonzugriff verweigert — bitte in den Browser-Einstellungen erlauben',
+        en: '🎤 Microphone access denied — allow it in the browser settings'
+      }
+    };
+    const row = dict[key] || {};
+    return row[lang] || row.en || '';
+  }
 
   const ENGINES = {
     groq_whisper: {
@@ -93,9 +174,27 @@
     },
     google_speech: {
       id: 'google_speech',
-      name: 'Google Live',
+      name: 'Google Speech',
       icon: '🌐',
       color: '#fbbf24'
+    },
+    quran_asr_small: {
+      id: 'quran_asr_small',
+      name: 'Quran ASR Small',
+      icon: '📖',
+      color: '#a78bfa'
+    },
+    tajweedformer: {
+      id: 'tajweedformer',
+      name: 'TajweedFormer V4',
+      icon: '🕌',
+      color: '#22d3ee'
+    },
+    whisper_quran_ft: {
+      id: 'whisper_quran_ft',
+      name: 'Whisper Quran FT',
+      icon: '🧠',
+      color: '#f472b6'
     }
   };
 
@@ -1044,17 +1143,36 @@
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       if (token !== sessionFlushToken) return null;
 
+      const useProxy = CLOUD_ENGINE_CONFIGURED;
+      const apiKey = getGroqKey();
+      if (!useProxy && !apiKey) return null;
+
       const fd = new FormData();
-      fd.append('audio', wavBlob, 'recitation.wav');
+      let endpoint = GROQ_PROXY_URL;
+      const headers = {};
+      if (useProxy) {
+        fd.append('audio', wavBlob, 'recitation.wav');
+      } else {
+        // Direct Groq OpenAI-compatible transcription API (browser -> api.groq.com).
+        fd.append('file', wavBlob, 'recitation.wav');
+        fd.append('model', 'whisper-large-v3-turbo');
+        fd.append('language', 'ar');
+        fd.append('response_format', 'json');
+        fd.append('temperature', '0');
+        fd.append('prompt', 'تلاوة قرآنية بالعربية');
+        endpoint = GROQ_DIRECT_URL;
+        headers['Authorization'] = 'Bearer ' + apiKey;
+      }
 
       const controller = new AbortController();
       activeFetchControllers.add(controller);
-      const timer = setTimeout(() => controller.abort(), 10000); // 10s per-request timeout
+      const timer = setTimeout(() => controller.abort(), 12000); // 12s per-request timeout
 
       try {
-        const res = await fetch(GROQ_PROXY_URL, {
+        const res = await fetch(endpoint, {
           method: 'POST',
           body: fd,
+          headers,
           signal: controller.signal
         });
         clearTimeout(timer);
@@ -1076,7 +1194,9 @@
         }
 
         console.warn('[QuranVoiceAI Groq Proxy] HTTP status:', res.status);
-        if ((res.status === 401 || res.status === 503) && typeof window.showToast === 'function') {
+        if ((res.status === 401 || res.status === 403) && typeof window.showToast === 'function') {
+          window.showToast('🔑 کلیل Groq نادروستە — لە ڕێکخستنەکانی دەنگ کلیلی دروست دابنێ');
+        } else if ((res.status === 429 || res.status === 503) && typeof window.showToast === 'function') {
           window.showToast('⚠️ سرویس ابری موقتاً در دسترس نیست؛ موتور آفلاین یا مرورگر را امتحان کنید');
         }
         return null;
@@ -1155,7 +1275,7 @@
 
   function getOrCreateOfflineWorker() {
     if (offlineWorker) return offlineWorker;
-    offlineWorker = new Worker('quran_offline_whisper_worker.js?v=20261128_v2_r2', { type: 'module' });
+    offlineWorker = new Worker('quran_offline_whisper_worker.js?v=20261129_r13', { type: 'module' });
 
     offlineWorker.onmessage = (e) => {
       const msg = e.data || {};
@@ -1170,6 +1290,8 @@
         offlineLoadedModelName = msg.modelId || '';
         updateOfflineProgressUI(100, 'ready');
         updateEngineBadgesUI();
+        const tsetup = document.getElementById('asrSetupTarteel');
+        if (tsetup) tsetup.style.display = 'none';
       } else if (msg.type === 'transcript') {
         const handler = pendingWorkerReqs.get(msg.reqId);
         if (handler) {
@@ -1284,9 +1406,27 @@
     const mySession = ++nativeSessionId;
     const emittedByIndex = {}; // resultIndex -> Array<normToken> already emitted
 
+    // Exactly ONE live recognizer at a time. Two concurrent instances steal the
+    // microphone from each other and freeze recognition forever (start() succeeds
+    // but no result/end event ever arrives), which was the "recognition locks
+    // after a verse/page" bug.
+    let liveRec = null;
+    let bootPending = false;
+
+    function scheduleRestart(delayMs) {
+      if (mySession !== nativeSessionId) return;
+      if (nativeRestartTimer) clearTimeout(nativeRestartTimer);
+      nativeRestartTimer = setTimeout(() => {
+        nativeRestartTimer = null;
+        if (isCurrentlyListening && mySession === nativeSessionId) bootInstance();
+      }, Math.max(30, delayMs || 50));
+    }
+
     function bootInstance() {
       if (!isCurrentlyListening || mySession !== nativeSessionId) return;
+      if (liveRec || bootPending) return;
 
+      bootPending = true;
       const rec = new SpeechRec();
       rec.lang = 'ar-SA';
       rec.continuous = true;
@@ -1294,12 +1434,16 @@
       rec.maxAlternatives = 5;
 
       rec.onstart = () => {
+        bootPending = false;
         if (mySession !== nativeSessionId) return;
+        nativeLastEventAt = Date.now();
+        nativeRestartAttempt = 0;
         for (const k of Object.keys(emittedByIndex)) delete emittedByIndex[k];
       };
 
       rec.onresult = (event) => {
         if (!isCurrentlyListening || mySession !== nativeSessionId) return;
+        nativeLastEventAt = Date.now();
 
         for (let i = event.resultIndex; i < event.results.length; i++) {
           const res = event.results[i];
@@ -1341,36 +1485,86 @@
 
       rec.onerror = (e) => {
         if (mySession !== nativeSessionId) return;
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+        const errCode = (e && e.error) || '';
+        nativeLastEventAt = Date.now();
+
+        // Fatal errors: permission, no microphone, service blocked -> stop, do not loop.
+        if (errCode === 'not-allowed' || errCode === 'service-not-allowed' || errCode === 'audio-capture') {
           isCurrentlyListening = false;
-          if (callbacks.onError) callbacks.onError('not-allowed');
+          if (callbacks.onError) callbacks.onError(errCode === 'audio-capture' ? 'audio-capture' : 'not-allowed');
+          return;
         }
+
+        // Transient (no-speech, network, aborted, language-not-supported): back off and restart.
+        nativeRestartAttempt = Math.min(nativeRestartAttempt + 1, 6);
+        if (errCode === 'network' && nativeRestartAttempt >= 3 && callbacks.onError) {
+          callbacks.onError('network');
+        }
+        scheduleRestart(Math.min(2000, 120 * Math.pow(2, nativeRestartAttempt - 1)));
       };
 
+      rec.onspeechstart = () => { nativeLastEventAt = Date.now(); };
+      rec.onaudiostart = () => { nativeLastEventAt = Date.now(); };
+
       rec.onend = () => {
-        if (isCurrentlyListening && mySession === nativeSessionId) {
-          if (nativeRestartTimer) clearTimeout(nativeRestartTimer);
-          nativeRestartTimer = setTimeout(() => {
-            if (isCurrentlyListening && mySession === nativeSessionId) {
-              bootInstance();
-            }
-          }, 50);
-        } else if (mySession === nativeSessionId) {
-          if (callbacks.onEnd) callbacks.onEnd();
+        bootPending = false;
+        if (liveRec === rec) liveRec = null;
+        if (mySession !== nativeSessionId) return;
+        if (isCurrentlyListening) {
+          nativeRestartAttempt = Math.min(nativeRestartAttempt + 1, 6);
+          scheduleRestart(Math.min(1500, 60 * nativeRestartAttempt));
+        } else if (callbacks.onEnd) {
+          callbacks.onEnd();
         }
       };
 
       nativeSpeechRec = rec;
+      liveRec = rec;
       try {
         rec.start();
+        bootPending = false;
       } catch (err) {
-        console.warn('[QuranVoiceAI Native] Start error:', err);
+        // InvalidStateError while the previous instance is still closing: retry, never die quietly.
+        if (liveRec === rec) liveRec = null;
+        bootPending = false;
+        nativeRestartAttempt = Math.min(nativeRestartAttempt + 1, 6);
+        scheduleRestart(Math.min(1500, 120 * nativeRestartAttempt));
       }
     }
 
     isCurrentlyListening = true;
+    nativeLastEventAt = Date.now();
+    nativeRestartAttempt = 0;
     if (callbacks.onStart) callbacks.onStart();
     bootInstance();
+    nativeReboot = bootInstance;
+
+    // Watchdog: Chrome sometimes drops the recognition session without firing onend.
+    if (nativeWatchdog) clearInterval(nativeWatchdog);
+    nativeWatchdog = setInterval(() => {
+      if (mySession !== nativeSessionId || !isCurrentlyListening) {
+        clearInterval(nativeWatchdog);
+        nativeWatchdog = null;
+        return;
+      }
+      // A healthy Chrome session fires events constantly; ~4.5 s of total silence
+      // means the recognizer died silently (the "recognition freezes at the ayah
+      // marker" bug) — reboot it instead of waiting 14 s.
+      if (Date.now() - nativeLastEventAt < 3200) return;
+      nativeLastEventAt = Date.now();
+      // Stop the stuck session and let a single delayed boot take over. Booting
+      // immediately after abort() raced with the closing instance and produced
+      // two recognizers fighting for the mic (the frozen state users reported).
+      const stale = liveRec;
+      liveRec = null;
+      try { if (stale) stale.abort(); } catch (e) {}
+      try { if (nativeSpeechRec && nativeSpeechRec !== stale) nativeSpeechRec.abort(); } catch (e) {}
+      nativeRestartTimer && clearTimeout(nativeRestartTimer);
+      nativeRestartTimer = setTimeout(() => {
+        nativeRestartTimer = null;
+        if (isCurrentlyListening && mySession === nativeSessionId) bootInstance();
+      }, 250);
+    }, 1200);
   }
 
   function stopNativeGoogleOnly() {
@@ -1379,6 +1573,11 @@
       clearTimeout(nativeRestartTimer);
       nativeRestartTimer = null;
     }
+    if (nativeWatchdog) {
+      clearInterval(nativeWatchdog);
+      nativeWatchdog = null;
+    }
+    nativeReboot = null;
     if (nativeSpeechRec) {
       try {
         nativeSpeechRec.onend = null;
@@ -1461,6 +1660,7 @@
     getEngine: () => activeEngineId,
     setEngine: changeActiveEngine,
     getEnginesList: () => Object.values(ENGINES),
+    engineCardClick: engineCardClick,
     isListening: () => isCurrentlyListening,
     isFlushing: () => isFlushingQueue,
     isOfflineReady: () => offlineModelReady,
@@ -1486,13 +1686,102 @@
 
     setOfflineTier,
 
+    // Groq cloud key (direct api.groq.com). Saved locally in this browser only.
+    saveGroqKey: (key) => {
+      setGroqKey(key);
+      updateEngineBadgesUI();
+      const ok = !!getGroqKey();
+      if (ok) {
+        activeEngineId = 'groq_whisper';
+        try { localStorage.setItem(STORAGE_ENGINE_KEY, activeEngineId); } catch (e) {}
+      }
+      if (typeof window.showToast === 'function') {
+        window.showToast(ok ? '✅ کلیل پاشەکەوت کرا — مۆتۆڕی Groq ئامادەیە' : '⚠️ کلیل نەنووسرا');
+      }
+      openEngineSettingsModal();
+      return ok;
+    },
+    hasGroqKey: () => !!getGroqKey(),
+
+    // Wipe a half-downloaded / corrupted model so the download can start clean.
+    resetOfflineModel: async () => {
+      try {
+        if (offlineWorker) { try { offlineWorker.terminate(); } catch (e) {} offlineWorker = null; }
+        offlineModelReady = false;
+        offlineModelLoading = false;
+        offlineLoadProgress = 0;
+        offlineLoadedModelName = '';
+        pendingWorkerReqs.clear();
+        if (typeof caches !== 'undefined') {
+          const names = await caches.keys();
+          await Promise.all(names.filter(n => /transformers|model|whisper|huggingface/i.test(n)).map(n => caches.delete(n)));
+        }
+        if (typeof indexedDB !== 'undefined' && indexedDB.databases) {
+          const dbs = await indexedDB.databases();
+          (dbs || []).filter(d => /transformers|model|whisper/i.test(d.name || '')).forEach(d => { try { indexedDB.deleteDatabase(d.name); } catch (e) {} });
+        }
+        updateOfflineProgressUI(0, 'idle');
+        updateEngineBadgesUI();
+        if (typeof window.showToast === 'function') window.showToast('🧹 کاش مۆدێل پاککرایەوە — دووبارە دابگرە');
+      } catch (e) { console.warn('resetOfflineModel', e); }
+      return true;
+    },
+
     startListening: (callbacks = {}) => {
       QuranVoiceAI.stopListening();
+
+      // If the chosen engine cannot work in this browser/config, fall back instead of
+      // pretending to listen (the old default used an unconfigured cloud proxy).
+      if ((activeEngineId === 'whisper_quran_ft' || activeEngineId === 'tajweedformer') && !engineUsable(activeEngineId)) {
+        const needMsg = activeEngineId === 'whisper_quran_ft'
+          ? 'Whisper Quran FT پێویستی بە سێرڤەر هەیە — ناونیشانی سێرڤەر لە کارتەکە دابنێ'
+          : 'TajweedFormer پێویستی بە کلیلی qlk_v1 هەیە — لە sdk.quranlab.ai وەریبگرە';
+        if (typeof window.showToast === 'function') window.showToast(needMsg);
+        if (callbacks && callbacks.onError) callbacks.onError(activeEngineId === 'whisper_quran_ft' ? 'server-required' : 'key-required');
+        return;
+      }
+      if (!engineUsable(activeEngineId)) {
+        const next = pickUsableEngine();
+        if (next !== activeEngineId) {
+          activeEngineId = next;
+          try { localStorage.setItem(STORAGE_ENGINE_KEY, next); } catch (e) {}
+          updateEngineBadgesUI();
+          if (typeof window.showToast === 'function') window.showToast(asrText('switched'));
+        }
+      }
+      if (!engineUsable(activeEngineId) && typeof window.showToast === 'function') {
+        window.showToast(asrText('unavailable'));
+      }
+
       activeCallbacks = callbacks;
       if (activeEngineId === 'groq_whisper') {
         startLivePcmCapture('groq_whisper', callbacks);
       } else if (activeEngineId === 'local_whisper') {
         startLivePcmCapture('local_whisper', callbacks);
+      } else if (activeEngineId === 'quran_asr_small') {
+        isCurrentlyListening = true;
+        if (window.QuranASR5 && window.QuranASR5.startSmallLive) {
+          window.QuranASR5.startSmallLive(callbacks).then((ok) => {
+            if (!ok) {
+              isCurrentlyListening = false;
+              if (callbacks.onError) callbacks.onError('model-not-installed');
+            }
+          });
+        } else {
+          isCurrentlyListening = false;
+        }
+      } else if (activeEngineId === 'tajweedformer') {
+        isCurrentlyListening = true;
+        if (window.QuranASR5 && window.QuranASR5.startTajweedLive) {
+          window.QuranASR5.startTajweedLive(callbacks).then((ok) => {
+            if (!ok) {
+              isCurrentlyListening = false;
+              if (callbacks.onError) callbacks.onError('tajweed-not-ready');
+            }
+          });
+        } else {
+          isCurrentlyListening = false;
+        }
       } else {
         startNativeGoogleListening(callbacks);
       }
@@ -1538,6 +1827,10 @@
         clearFlushState();
       }
 
+      if (window.QuranASR5) {
+        try { window.QuranASR5.stopSmallLive(); } catch (e) {}
+        try { window.QuranASR5.stopTajweed(); } catch (e) {}
+      }
       stopNativeGoogleOnly();
       cleanupAudioPipeline();
     },
@@ -1615,57 +1908,147 @@
     const dict = {
       ku: {
         title: 'ڕێکخستنی زیرەکی دەنگی قورئان (v5.0)',
-        subtitle: '٣ مۆتۆری پێشکەوتووی تەسمیع و ناسینەوەی وشە بە وشە',
-        e1_title: '١. Groq Whisper AI (سەرهێڵ و خێراترین) ⭐',
+        subtitle: '٥ مۆتۆڕ — بەکارهێنانی ئاسان: کارت هەڵبژێرە، ڕێکخستنەکەی خۆی دەکرێتەوە',
+        e1_title: 'Groq Whisper AI (سەرهێڵ و خێراترین) ⭐',
         e1_badge: 'پێشنیارکراو',
         e1_desc: 'وردترین مۆتۆری زیرەکی دەستکرد بۆ قورئان (الم، تەجوید، گەڕانەوە بۆ دواوە و وەستان) بە فایلی دەنگی ستانداردی WAV.',
-        e2_title: '٢. Tarteel Whisper (١٠٠٪ ئۆفلاین - مۆدێلی نوێی قورئانی)',
+        e2_title: 'Tarteel Whisper (١٠٠٪ ئۆفلاین - مۆدێلی نوێی قورئانی)',
         e2_badge: 'بێ ئینتەرنێت',
         e2_desc: 'مۆدێلی تایبەتی ڕاهێنراو لەسەر قورئان (Tarteel Quran ONNX) کە لەناو ئامێرەکەت کار دەکات بەبێ ئینتەرنێت.',
-        e3_title: '٣. وێبگەڕی گووگڵ (ڕاستەوخۆ و خۆڕایی)',
+        e3_title: 'وێبگەڕی گووگڵ (ڕاستەوخۆ و خۆڕایی)',
         e3_badge: 'خێرا',
         e3_desc: 'ناسینەوەی دەستبەجێی وشەکان بە ئەلگۆریتمی نوێی بێ دووبارەبوونەوە و دژە پڕکردنەوەی هەڵە.',
         dlFast: 'مۆدێلی خێرا (57MB)',
         dlPro: 'مۆدێلی پڕۆفیشناڵ (98MB)',
         dlBtn: '⬇️ داگرتن / نوێکردنەوەی فایلی ئۆفلاین',
         dlReady: '✅ مۆدێلی ئۆفلاینی قورئان ئامادەیە (100%)',
-        dlIdle: 'بۆ کارکردنی ١٠٠٪ بێ ئینتەرنێت، یەک جار مۆدێلەکە دابگرە:'
+        dlIdle: 'بۆ کارکردنی ١٠٠٪ بێ ئینتەرنێت، یەک جار مۆدێلەکە دابگرە:',
+        e1_off: 'کلیلەکە لە خوارەوە دابنێ بۆ چالاککردنی Groq (نەک ئەوەی مۆتۆڕەکە کار نەکات)',
+        e1_key: 'کلیلی Groq (بەخۆڕایی لە console.groq.com) دابنێ — دواتر ئەم مۆتۆڕە خێراترین و وردترینە.',
+        e1_save: 'پاشەکەوت',
+        dlReset: '🧹 پاککردنەوەی کاش و دەستپێکردنەوەی داگرتن',
+        e4_title: 'Quran ASR Small (ئۆفلاین · ٣٦ MB)',
+        e4_desc: 'مۆدێلی MIT ی 33M — بێ ئینتەرنێت دەقی عەرەبی دەناسێتەوە؛ یەکجار دابەزێنە.',
+        e4_dl: '⬇️ دابەزاندن (٣٦ MB)',
+        e4_del: '🗑 سڕینەوەی مۆدێل',
+        e5_title: 'TajweedFormer V4 (تجوید — ٥٧ MB)',
+        e5_desc: 'SDK ی فەرمی Quran Lab؛ کلیلی qlk_v1 لە sdk.quranlab.ai وەربگرە (NPL-1.3).',
+        e5_select: 'هەڵبژاردن',
+        e5_ph: 'qlk_v1_...',
+        e5_save: 'پشکنین',
+        e5_get: 'وەرگرتنی کلیل',
+        e6_title: 'Whisper Quran Fine-tuned (٦.١٧ GB)',
+        e6_desc: 'لە وێبگەڕ ناکرێت — URL ی سێرڤەری خۆت دابنێ (CC-BY-NC-4.0).',
+        e6_save: 'پاشەکەوتکردنی ناونیشان',
+        e6_model: 'لاپەڕەی مۆدێل'
       },
       fa: {
         title: 'تنظیمات هوش مصنوعی تشخیص تلاوت (نسخه ۵)',
         subtitle: 'سه موتور واقعی با پشتیبانی وقف و ابتدا، تکرار کلمه و حروف مقطعه',
-        e1_title: '۱. Groq Whisper AI (ابری فوق‌دقیق) ⭐',
+        e1_title: 'Groq Whisper AI (ابری فوق‌دقیق) ⭐',
         e1_badge: 'پیشنهادی',
         e1_desc: 'ارسال زنده قطعات استاندارد WAV بدون قطع شدن وسط آیه؛ تشخیص دقیق «الم»، وقف، برگشت به عقب و تکرار کلمات.',
-        e2_title: '۲. Tarteel Whisper (۱۰۰٪ آفلاین — مدل جدید قرآنی ترتیل)',
+        e2_title: 'Tarteel Whisper (۱۰۰٪ آفلاین — مدل جدید قرآنی ترتیل)',
         e2_badge: 'بدون اینترنت',
         e2_desc: 'مدل تخصصی آموزش‌دیده روی تلاوت قرآن کریم (Tarteel Quran ONNX) با اجرای زنده درون مرورگر بدون نیاز به اینترنت.',
-        e3_title: '۳. موتور زنده مرورگر (گوگل کروم / سافاری)',
+        e3_title: 'موتور زنده مرورگر (گوگل کروم / سافاری)',
         e3_badge: 'آنی',
         e3_desc: 'تشخیص لحظه‌ای کلمه‌به‌کلمه با الگوریتم جدید ضد پر شدن خودکار آیات.',
         dlFast: 'مدل سریع ترتیل (57MB)',
         dlPro: 'مدل حرفه‌ای ترتیل (98MB)',
         dlBtn: '⬇️ دانلود / آپدیت مدل آفلاین قرآن',
         dlReady: '✅ مدل قرآنی آفلاین نصب و آماده استفاده است (100%)',
-        dlIdle: 'برای فعال‌سازی ۱۰۰٪ آفلاین، مدل جدید قرآنی را یک‌بار دانلود نمایید:'
+        dlIdle: 'برای فعال‌سازی ۱۰۰٪ آفلاین، مدل جدید قرآنی را یک‌بار دانلود نمایید:',
+        e1_off: 'کلید را در پایین وارد کنید تا Groq فعال شود',
+        e1_key: 'کلید Groq را وارد کنید (رایگان از console.groq.com) — سپس این موتور سریع‌ترین و دقیق‌ترین است.',
+        e1_save: 'ذخیره',
+        dlReset: '🧹 پاک‌سازی کش و شروع دوباره دانلود',
+        e4_title: 'Quran ASR Small (آفلاین · ۳۶ مگابایت)',
+        e4_desc: 'مدل MIT با ۳۳ میلیون پارامتر — بدون اینترنت متن عربی را می‌شناسد؛ یک‌بار دانلود کنید.',
+        e4_dl: '⬇️ دانلود (۳۶MB)',
+        e4_del: '🗑 حذف مدل',
+        e5_title: 'TajweedFormer V4 (تجوید — ۵۷MB)',
+        e5_desc: 'SDK رسمی Quran Lab؛ کلید qlk_v1 را از sdk.quranlab.ai بگیر (NPL-1.3).',
+        e5_select: 'انتخاب',
+        e5_ph: 'qlk_v1_...',
+        e5_save: 'بررسی',
+        e5_get: 'دریافت کلید',
+        e6_title: '۶. Whisper Quran Fine-tuned (۶.۱۷ گیگابایت)',
+        e6_desc: 'در مرورگر اجرا نمی‌شود — نشانی سرور خودت را بگذار (CC-BY-NC-4.0).',
+        e6_save: 'ذخیره نشانی',
+        e6_model: 'صفحه مدل'
       },
       de: {
         title: 'Koran-Spracherkennung KI (v5.0)',
         subtitle: 'Präzises Wort-für-Wort-Tracking mit Pause & Wiederholung',
-        e1_title: '1. Groq Whisper AI (Ultra-Präzise Cloud) ⭐',
+        e1_title: 'Groq Whisper AI (Ultra-Präzise Cloud) ⭐',
         e1_badge: 'Empfohlen',
         e1_desc: 'Höchste Koran-Genauigkeit (Alif-Lam-Mim, Waqf, Rücksprung & Wortwiederholung) via 16kHz WAV-Stream.',
-        e2_title: '2. Tarteel Whisper (100% Offline Koran-Modell)',
+        e2_title: 'Tarteel Whisper (100% Offline Koran-Modell)',
         e2_badge: 'Offline',
         e2_desc: 'Speziell auf Koranrezitation trainiertes Tarteel-ONNX-Modell direkt im Browser ohne Internet.',
-        e3_title: '3. Google / Browser Live-Erkennung',
+        e3_title: 'Google / Browser Live-Erkennung',
         e3_badge: 'Sofort',
         e3_desc: 'Verzögerungsfreie Live-Erkennung ohne falsches Ausfüllen.',
         dlFast: 'Schnell-Modell (57MB)',
         dlPro: 'Pro-Modell (98MB)',
         dlBtn: '⬇️ Offline-Koranmodell laden / aktualisieren',
         dlReady: '✅ Offline-Koranmodell installiert & bereit (100%)',
-        dlIdle: 'Für 100% Offline-Betrieb einmalig das Koran-Modell herunterladen:'
+        dlIdle: 'Für 100% Offline-Betrieb einmalig das Koran-Modell herunterladen:',
+        e1_off: 'Schlüssel unten einfügen, um Groq zu aktivieren',
+        e1_key: 'Groq-Schlüssel einfügen (kostenlos auf console.groq.com) — dann ist dieser Motor der schnellste und genaueste.',
+        e1_save: 'Speichern',
+        dlReset: '🧹 Cache leeren und Download neu starten',
+        e4_title: 'Quran ASR Small (Offline · 36 MB)',
+        e4_desc: 'MIT-Modell (33M) — erkennt arabischen Text ohne Internet; einmal herunterladen.',
+        e4_dl: '⬇️ Laden (36 MB)',
+        e4_del: '🗑 Modell löschen',
+        e5_title: 'TajweedFormer V4 (Tajweed — 57 MB)',
+        e5_desc: 'Offizielles Quran-Lab-SDK; qlk_v1-Schlüssel von sdk.quranlab.ai (NPL-1.3).',
+        e5_select: 'Auswählen',
+        e5_ph: 'qlk_v1_...',
+        e5_save: 'Prüfen',
+        e5_get: 'Schlüssel holen',
+        e6_title: 'Whisper Quran Fine-tuned (6,17 GB)',
+        e6_desc: 'läuft nicht im Browser — eigene Server-URL eintragen (CC-BY-NC-4.0).',
+        e6_save: 'Adresse speichern',
+        e6_model: 'Modellseite'
+      },
+      en: {
+        title: 'Quran voice AI settings (v5.0)',
+        subtitle: 'Three recognition engines with pause, repeat and word-by-word tracking',
+        e1_title: 'Groq Whisper AI (ultra-precise cloud) ⭐',
+        e1_badge: 'Recommended',
+        e1_desc: 'Highest Quran accuracy (Alif-Lam-Mim, waqf, backtracking and word repetition) via a 16 kHz WAV stream.',
+        e2_title: 'Tarteel Whisper (100% offline Quran model)',
+        e2_badge: 'No internet',
+        e2_desc: 'A Tarteel ONNX model trained on Quran recitation, running directly in your browser.',
+        e3_title: 'Google / browser live recognition',
+        e3_badge: 'Instant',
+        e3_desc: 'Zero-delay live recognition that never fills in words you did not recite.',
+        dlFast: 'Fast model (57MB)',
+        dlPro: 'Pro model (98MB)',
+        dlBtn: '⬇️ Download / update the offline model',
+        dlReady: '✅ Offline Quran model installed and ready (100%)',
+        dlIdle: 'Download the Quran model once for 100% offline use:',
+        e1_off: 'Paste the key below to enable Groq',
+        e1_key: 'Paste your Groq key (free at console.groq.com) — this engine then becomes the fastest and most accurate.',
+        e1_save: 'Save',
+        dlReset: '🧹 Clear cache and restart download',
+        e4_title: 'Quran ASR Small (offline · 36 MB)',
+        e4_desc: 'MIT 33M model — recognizes Arabic text without internet; download once.',
+        e4_dl: '⬇️ Download (36 MB)',
+        e4_del: '🗑 Delete model',
+        e5_title: 'TajweedFormer V4 (tajweed — 57 MB)',
+        e5_desc: 'Official Quran Lab SDK; get a qlk_v1 key at sdk.quranlab.ai (NPL-1.3).',
+        e5_select: 'Select',
+        e5_ph: 'qlk_v1_...',
+        e5_save: 'Verify',
+        e5_get: 'Get key',
+        e6_title: 'Whisper Quran Fine-tuned (6.17 GB)',
+        e6_desc: 'Cannot run in the browser — enter your own server URL (CC-BY-NC-4.0).',
+        e6_save: 'Save URL',
+        e6_model: 'Model page'
       }
     };
     return dict[lang] || dict.ku;
@@ -1684,6 +2067,8 @@
 
     const t = getModalTranslations();
     const progPct = offlineModelReady ? 100 : offlineLoadProgress;
+    const cloudOn = isCloudConfigured();
+    const keySaved = !!getGroqKey();
 
     modal.innerHTML = `
       <div class="neo3d-hub-sheet" style="width: 100%; max-width: 500px; max-height: 90vh; display: flex; flex-direction: column; padding: 18px 16px; overflow: hidden; border-radius: 26px; background: linear-gradient(165deg, #0d1722 0%, #060b10 100%); border: 1.5px solid rgba(56, 189, 248, 0.35); box-shadow: 0 28px 65px rgba(0,0,0,0.95); direction: rtl; text-align: right;">
@@ -1701,22 +2086,24 @@
         </div>
 
         <div style="flex: 1; overflow-y: auto; padding: 14px 4px; display: flex; flex-direction: column; gap: 10px;">
-          <!-- 1. Groq Whisper Cloud -->
-          <div class="engine-card-option ${activeEngineId === 'groq_whisper' ? 'active-engine' : ''}" onclick="QuranVoiceAI.setEngine('groq_whisper'); QuranVoiceAI.closeEngineModal();">
-            <div style="font-size: 1.5rem; width: 42px; height: 42px; border-radius: 12px; background: rgba(16, 185, 129, 0.2); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">⚡</div>
-            <div style="flex: 1;">
-              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
-                <div style="font-weight: 800; font-size: 0.86rem; color: #fff;">${t.e1_title}</div>
-                <span style="font-size: 0.64rem; background: #10b981; color: #042f2e; padding: 2px 6px; border-radius: 5px; font-weight: 800;">${t.e1_badge}</span>
+          <!-- Quran ASR Small (offline, 36 MB) — part of the unified engine list -->
+          <div class="engine-card-option ${activeEngineId === 'quran_asr_small' ? 'active-engine' : ''}" id="asr5SmallCard"
+               onclick="QuranVoiceAI.engineCardClick('quran_asr_small', this)"
+               style="border:1px solid rgba(167,139,250,0.45); background:linear-gradient(135deg, rgba(167,139,250,0.12), rgba(34,211,238,0.07)); cursor:pointer;">
+            <div style="font-size:1.5rem; width:42px; height:42px; border-radius:12px; background:rgba(167,139,250,0.22); display:flex; align-items:center; justify-content:center; flex-shrink:0;">📖</div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <div style="font-weight:800; font-size:0.86rem; color:#fff;">${t.e4_title}</div>
+                <span style="font-size:0.64rem; background:#7c3aed; color:#fff; padding:2px 6px; border-radius:5px; font-weight:800;">NEW</span>
               </div>
-              <div style="font-size: 0.71rem; color: #94a3b8; margin-top: 4px; line-height: 1.45;">${t.e1_desc}</div>
-              <div style="margin-top: 6px; font-size: 0.65rem; font-weight: 700; color: ${GROQ_PROXY_URL.includes('YOUR-SUBDOMAIN') ? '#fbbf24' : '#34d399'}; display: flex; align-items: center; gap: 5px;">
-                <i class="fa-solid fa-shield-halved"></i>
-                <span>${GROQ_PROXY_URL.includes('YOUR-SUBDOMAIN') ? 'Cloudflare Worker Proxy: Ready to bind URL' : 'Secure Server Proxy Active (Key Managed Server-Side)'}</span>
+              <div style="font-size:0.71rem; color:#c4b5fd; margin-top:4px; line-height:1.45;">${t.e4_desc}</div>
+              <div id="asr5SmallStatus" style="font-size:0.68rem; color:#94a3b8; margin-top:4px;"></div>
+              <div id="asrSetupSmall" onclick="event.stopPropagation();" style="display:none; gap:6px; margin-top:6px; flex-wrap:wrap;">
+                <button id="asr5SmallDl" type="button" onclick="event.stopPropagation(); if(window.QuranASR5){QuranASR5.installFromModal();}" style="padding:6px 12px;border-radius:8px;border:none;cursor:pointer;font-weight:700;font-size:0.72rem;background:#2563eb;color:#fff;">${t.e4_dl}</button>
+                <button id="asr5SmallDel" type="button" onclick="event.stopPropagation(); if(window.QuranASR5){QuranASR5.deleteFromModal();}" style="display:none;padding:6px 12px;border-radius:8px;border:1px solid rgba(248,113,113,0.5);cursor:pointer;font-weight:700;font-size:0.72rem;background:transparent;color:#fca5a5;">${t.e4_del}</button>
               </div>
             </div>
           </div>
-
           <!-- 2. Tarteel Offline Whisper -->
           <div class="engine-card-option ${activeEngineId === 'local_whisper' ? 'active-engine' : ''}" onclick="QuranVoiceAI.setEngine('local_whisper');">
             <div style="font-size: 1.5rem; width: 42px; height: 42px; border-radius: 12px; background: rgba(56, 189, 248, 0.2); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">🧠</div>
@@ -1728,7 +2115,7 @@
               <div style="font-size: 0.71rem; color: #94a3b8; margin-top: 4px; line-height: 1.45;">${t.e2_desc}</div>
 
               <!-- Offline Quran Model Manager -->
-              <div onclick="event.stopPropagation();" style="margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(56, 189, 248, 0.25);">
+              <div id="asrSetupTarteel" onclick="event.stopPropagation();" style="display:none; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(56, 189, 248, 0.25);">
                 <div style="display: flex; gap: 6px; margin-bottom: 7px;">
                   <button type="button" onclick="QuranVoiceAI.setOfflineTier('fast', false)" style="flex: 1; padding: 4px 6px; border-radius: 7px; font-size: 0.68rem; font-weight: 800; cursor: pointer; border: 1px solid ${offlineModelTier === 'fast' ? '#38bdf8' : 'rgba(255,255,255,0.12)'}; background: ${offlineModelTier === 'fast' ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.04)'}; color: #fff;">⚡ ${t.dlFast}</button>
                   <button type="button" onclick="QuranVoiceAI.setOfflineTier('pro', false)" style="flex: 1; padding: 4px 6px; border-radius: 7px; font-size: 0.68rem; font-weight: 800; cursor: pointer; border: 1px solid ${offlineModelTier === 'pro' ? '#38bdf8' : 'rgba(255,255,255,0.12)'}; background: ${offlineModelTier === 'pro' ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.04)'}; color: #fff;">🎯 ${t.dlPro}</button>
@@ -1741,6 +2128,9 @@
                 </div>
                 <button type="button" onclick="QuranVoiceAI.preloadOfflineModel(); QuranVoiceAI.setEngine('local_whisper');" style="width: 100%; padding: 6px 10px; border-radius: 8px; border: none; background: linear-gradient(135deg, #0284c7, #0369a1); color: #fff; font-weight: 800; font-size: 0.74rem; cursor: pointer;">
                   ${t.dlBtn}
+                </button>
+                <button type="button" onclick="QuranVoiceAI.resetOfflineModel()" style="width: 100%; margin-top: 5px; padding: 5px 10px; border-radius: 8px; border: 1px solid rgba(248,113,113,0.4); background: rgba(248,113,113,0.12); color: #fca5a5; font-weight: 700; font-size: 0.68rem; cursor: pointer;">
+                  ${t.dlReset}
                 </button>
               </div>
             </div>
@@ -1757,10 +2147,96 @@
               <div style="font-size: 0.71rem; color: #94a3b8; margin-top: 4px; line-height: 1.45;">${t.e3_desc}</div>
             </div>
           </div>
+          <!-- TajweedFormer V4 (official SDK, key required) -->
+          <div class="engine-card-option" id="asr5TajweedCard" onclick="QuranVoiceAI.engineCardClick('tajweedformer', this)" style="border:1px solid rgba(34,211,238,0.35); background:linear-gradient(135deg, rgba(34,211,238,0.10), rgba(124,58,237,0.08));">
+            <div style="font-size:1.5rem; width:42px; height:42px; border-radius:12px; background:rgba(34,211,238,0.2); display:flex; align-items:center; justify-content:center; flex-shrink:0;">🕌</div>
+            <div style="flex:1; min-width:0;">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                <div style="font-weight:800; font-size:0.86rem; color:#fff;">${t.e5_title}</div>
+                <span style="font-size:0.64rem; background:#0e7490; color:#fff; padding:2px 6px; border-radius:5px; font-weight:800;">SDK</span>
+              </div>
+              <div style="font-size:0.71rem; color:#a5f3fc; margin-top:4px; line-height:1.45;">${t.e5_desc}</div>
+              <div id="asr5TajweedStatus" style="font-size:0.68rem; color:#94a3b8; margin-top:4px;"></div>
+              <div id="asrSetupTajweed" onclick="event.stopPropagation();" style="display:none; gap:6px; margin-top:6px; flex-wrap:wrap; align-items:center;">
+                <input id="asr5TajweedKeyModal" type="password" placeholder="${t.e5_ph}" style="flex:1 1 140px; min-width:0; padding:6px 9px; border-radius:8px; border:1px solid rgba(255,255,255,0.18); background:rgba(255,255,255,0.06); color:#fff; font-size:0.72rem;">
+                <button type="button" onclick="event.stopPropagation(); if(window.QuranASR5){QuranASR5.tajweedKeyFromModal();}" style="padding:6px 10px;border-radius:8px;border:none;cursor:pointer;font-weight:700;font-size:0.72rem;background:#7c3aed;color:#fff;">${t.e5_save}</button>
+                <a href="https://sdk.quranlab.ai" target="_blank" rel="noopener noreferrer" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(34,211,238,0.55);background:rgba(34,211,238,0.10);color:#67e8f9;font-weight:700;font-size:0.72rem;text-decoration:none;">${t.e5_get} ↗</a>
+                <button type="button" onclick="event.stopPropagation(); QuranVoiceAI.setEngine('tajweedformer'); QuranVoiceAI.closeEngineModal();" style="padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.25);cursor:pointer;font-weight:700;font-size:0.72rem;background:transparent;color:#e2e8f0;">${t.e5_select}</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1. Groq Whisper Cloud (disabled when the proxy URL is still the placeholder) -->
+          <div class="engine-card-option ${activeEngineId === 'groq_whisper' && cloudOn ? 'active-engine' : ''}"
+               onclick="QuranVoiceAI.engineCardClick('groq_whisper', this)">
+            <div style="font-size: 1.5rem; width: 42px; height: 42px; border-radius: 12px; background: rgba(16, 185, 129, 0.2); display: flex; align-items: center; justify-content: center; flex-shrink: 0;">⚡</div>
+            <div style="flex: 1;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 6px;">
+                <div style="font-weight: 800; font-size: 0.86rem; color: #fff;">${t.e1_title}</div>
+                <span style="font-size: 0.64rem; background: ${cloudOn ? '#10b981' : '#64748b'}; color: #042f2e; padding: 2px 6px; border-radius: 5px; font-weight: 800;">${CLOUD_ENGINE_CONFIGURED ? t.e1_badge : '✕'}</span>
+              </div>
+              <div style="font-size: 0.71rem; color: #94a3b8; margin-top: 4px; line-height: 1.45;">${t.e1_desc}</div>
+              <div style="margin-top: 6px; font-size: 0.65rem; font-weight: 700; color: ${cloudOn ? '#34d399' : '#fbbf24'}; display: flex; align-items: center; gap: 5px;">
+                <i class="fa-solid fa-shield-halved"></i>
+                <span>${CLOUD_ENGINE_CONFIGURED ? 'Secure Server Proxy Active (Key Managed Server-Side)' : (keySaved ? '✓ Groq API Key' : t.e1_off)}</span>
+              </div>
+              ${CLOUD_ENGINE_CONFIGURED ? '' : `
+              <div id="asrSetupGroq" onclick="event.stopPropagation();" style="display:none; margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(2, 6, 23, 0.7); border: 1px solid rgba(16,185,129,0.25);">
+                <div style="font-size: 0.66rem; color: #cbd5e1; margin-bottom: 5px; line-height: 1.5;">
+                  ${t.e1_key}
+                </div>
+                <div style="display: flex; gap: 6px;">
+                  <input id="groqApiKeyInput" type="password" placeholder="gsk_..." value="${keySaved ? '••••••••••••' : ''}"
+                    style="flex: 1; min-width: 0; padding: 7px 9px; border-radius: 8px; border: 1px solid rgba(148,163,184,0.35); background: rgba(15,23,42,0.9); color: #fff; font-size: 0.72rem;" />
+                  <button type="button" onclick="QuranVoiceAI.saveGroqKey(document.getElementById('groqApiKeyInput').value)" style="padding: 7px 12px; border-radius: 8px; border: none; background: #10b981; color: #042f2e; font-weight: 800; font-size: 0.72rem; cursor: pointer;">${t.e1_save}</button>
+                </div>
+              </div>`}
+            </div>
+          </div>
+
         </div>
       </div>
     `;
     modal.style.display = 'flex';
+    if (window.QuranASR5) {
+      try {
+        if (window.QuranASR5.probeSmallCache) window.QuranASR5.probeSmallCache();
+        if (window.QuranASR5.watchModalStatuses) window.QuranASR5.watchModalStatuses();
+      } catch (e) {}
+    }
+  }
+
+  function engineReadyForLaunch(id) {
+    if (id === 'google_speech') return true;
+    if (id === 'groq_whisper') return isCloudConfigured() || !!getGroqKey();
+    if (id === 'local_whisper') return offlineModelReady;
+    if (window.QuranASR5) {
+      if (id === 'quran_asr_small') return !!(window.QuranASR5.state.small.installed || window.QuranASR5.state.small.ready);
+      if (id === 'tajweedformer') return !!window.QuranASR5.state.tajweed.ready;
+    }
+    return false;
+  }
+
+  function engineCardClick(id, el) {
+    if (engineReadyForLaunch(id)) {
+      activeEngineId = id;
+      try { localStorage.setItem(STORAGE_ENGINE_KEY, id); } catch (e) {}
+      updateEngineBadgesUI();
+      closeEngineSettingsModal();
+      return;
+    }
+    const map = { groq_whisper: 'asrSetupGroq', local_whisper: 'asrSetupTarteel', quran_asr_small: 'asrSetupSmall', tajweedformer: 'asrSetupTajweed' };
+    Object.keys(map).forEach((k) => { const n = document.getElementById(map[k]); if (n) n.style.display = 'none'; });
+    const target = map[id] ? document.getElementById(map[id]) : null;
+    if (target) {
+      const flex = (id === 'quran_asr_small' || id === 'tajweedformer');
+      target.style.display = flex ? 'flex' : 'block';
+    }
+    if (id !== 'google_speech') {
+      activeEngineId = id;
+      try { localStorage.setItem(STORAGE_ENGINE_KEY, id); } catch (e) {}
+      updateEngineBadgesUI();
+    }
   }
 
   function closeEngineSettingsModal() {
@@ -1768,9 +2244,41 @@
     if (modal) modal.style.display = 'none';
   }
 
+  // ---- Auto-recovery + startup sanity checks (V3.1) ----------------------
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !isCurrentlyListening) return;
+    if (activeEngineId === 'groq_whisper' || activeEngineId === 'local_whisper') {
+      if (audioCtx && audioCtx.state === 'suspended') {
+        try { audioCtx.resume(); } catch (e) {}
+      }
+      return;
+    }
+    // Native session often dies while the tab/app is in the background.
+    if (Date.now() - nativeLastEventAt > 8000 && typeof nativeReboot === 'function') {
+      nativeLastEventAt = Date.now();
+      try { if (nativeSpeechRec) nativeSpeechRec.abort(); } catch (e) {}
+      nativeReboot();
+    }
+  });
+
   document.addEventListener('DOMContentLoaded', () => {
     injectStyles();
     updateEngineBadgesUI();
+
+    // The shipped default engine (cloud Whisper) points at a placeholder proxy, so it
+    // could never answer. Move to a working engine once, and tell the user what happened.
+    setTimeout(() => {
+      if (engineUsable(activeEngineId)) return;
+      const next = pickUsableEngine();
+      if (next === activeEngineId) return;
+      activeEngineId = next;
+      try { localStorage.setItem(STORAGE_ENGINE_KEY, next); } catch (e) {}
+      updateEngineBadgesUI();
+      if (window.Murajaa && typeof window.Murajaa.updateVoiceEngineBadge === 'function') {
+        try { window.Murajaa.updateVoiceEngineBadge(); } catch (e) {}
+      }
+      if (typeof window.showToast === 'function') window.showToast(asrText('switched'));
+    }, 1200);
   });
 
   window.QuranVoiceAI = QuranVoiceAI;

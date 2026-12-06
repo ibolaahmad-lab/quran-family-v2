@@ -154,34 +154,59 @@
         return true;
       }
 
-      // 3. If any modal overlay is open (Settings, Surah Picker, Prayer Times, Tafsir Picker, Category Hub, Design Sheet, Nami Modal, etc.), close it
-      const modalIds = [
-        'hujraInAppPlayerModal',
-        'hujraLessonsModal',
-        'voiceEngineModal',
-        'dalailSettingsModal',
-        'appSettingsModal',
-        'surahPickerModal',
-        'prayerSettingsModal',
-        'tafsirSourcePickerModal',
-        'mushafDesignModal',
-        'namiPdfModal',
-        'typographyModal',
-        'khatmPlannerModal',
-        'dhikrDuaModal',
-        'quranDictionaryModal',
-        'quranSearchModal',
-        'bookmarksModal',
-        'tajweedAcademyModal',
-        'categoryHubModal'
-      ];
-      for (let i = 0; i < modalIds.length; i++) {
-        const el = document.getElementById(modalIds[i]);
-        if (el && el.style.display && el.style.display !== 'none') {
-          el.style.display = 'none';
-          if (modalIds[i] === 'categoryHubModal') window.activeCategoryHub = null;
+      // 2b. Hujra lessons: step back through levels (player → lessons → categories → scholars → close)
+      try {
+        if (window.QuranHujra && typeof window.QuranHujra.goBack === 'function' && window.QuranHujra.goBack()) {
           return true;
         }
+      } catch (e) {}
+
+      // 3. Close whatever overlay is on top — discovered from the DOM, not a fixed list
+      //    (V3.1: prayër/Burda/Murajaa/any new modal used to be missed and Back did nothing).
+      const overlayVisible = (el) => {
+        if (!el) return false;
+        const cs = getComputedStyle(el);
+        if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      };
+      const overlayCandidates = Array.prototype.slice
+        .call(document.querySelectorAll('.typography-modal-overlay, .tarteel-sheet-backdrop, [id$="Modal"], [class*="modal-overlay"]'))
+        .filter(overlayVisible)
+        .filter((el, i, arr) => arr.indexOf(el) === i)
+        .sort((a, b) => (parseInt(getComputedStyle(b).zIndex, 10) || 0) - (parseInt(getComputedStyle(a).zIndex, 10) || 0));
+
+      if (overlayCandidates.length) {
+        const top = overlayCandidates[0];
+        const id = top.id || '';
+        let closed = false;
+        const capId = id ? id.charAt(0).toUpperCase() + id.slice(1) : '';
+        try {
+          if (capId && typeof window['close' + capId] === 'function') {
+            window['close' + capId]();
+            closed = true;
+          } else if (id && typeof window['close' + id] === 'function') {
+            window['close' + id]();
+            closed = true;
+          } else if (id && typeof window.closeMurajaaModal === 'function' && /^murajaa/.test(id)) {
+            window.closeMurajaaModal(id);
+            closed = true;
+          } else if (id === 'tarteelMistakesSheetModal' && typeof window.closeTarteelMistakesSheet === 'function') {
+            window.closeTarteelMistakesSheet();
+            closed = true;
+          }
+        } catch (err) { closed = false; }
+        if (!closed || overlayVisible(top)) {
+          // Some overlays keep themselves visible through a `.open` class with !important,
+          // so a bare style.display change is not enough.
+          top.classList.remove('open', 'show', 'active', 'visible');
+          try { top.style.setProperty('display', 'none', 'important'); } catch (e) { top.style.display = 'none'; }
+        }
+        if (id === 'categoryHubModal') window.activeCategoryHub = null;
+        if (id === 'hujraInAppPlayerModal' && window.QuranHujra && typeof window.QuranHujra.closePlayerModal === 'function') {
+          try { window.QuranHujra.closePlayerModal(); } catch (e) {}
+        }
+        return true;
       }
 
       const curTab = (window.state && (window.state.activeTab || window.state.currentTab)) || 'home';
@@ -293,10 +318,10 @@
     studios: {
       titleDe: '📖 Koran-Studios (1–4)',
       titleEn: '📖 Quran Studios (1–4)',
-      titleKu: '📖 ستۆدیۆکانی قورئان (١–٤)',
+      titleKu: '📖 ستۆدیۆکانی قورئان (١–٥)',
       subDe: 'Muṣḥaf & Lesung · Wort-für-Wort Studio · Smarte Rezitation · Tafsīr',
       subEn: 'Muṣḥaf & Reading · Word-for-Word · Smart Recitation · Tafsīr',
-      subKu: 'مەسحەف و خوێندنەوە · وشە بە وشە · دەنگی زیرەک · تەفسیر',
+      subKu: 'مەسحەف و خوێندنەوە · وشە بە وشە · دەنگی زیرەک · تەفسیر · حوجرە',
       color: '#f59e0b',
       items: [
         {
@@ -350,6 +375,19 @@
           descKu: 'تەفسیری کوردی ڕێبەر و پوختە · پەڕتووکی تەفسیری نامی (PDF) و ئەوانی تر',
           badge: 'Alle 114 Suren',
           action: "switchMainTab('tafsir')"
+        },
+        {
+          icon: 'fa-graduation-cap',
+          grad: 'linear-gradient(135deg, #10b981, #047857)',
+          glow: 'rgba(16, 185, 129, 0.4)',
+          titleDe: '5. Hujra-Unterricht',
+          titleEn: '5. Hujra Lessons',
+          titleKu: '٥. وانەکانی حوجرە',
+          descDe: 'Islamische Kurse & Lektionen der Gelehrten (Audio/Video)',
+          descEn: 'Islamic courses & lessons by the scholars (audio/video)',
+          descKu: 'وانە و دەرسە ئایینییەکان لە دەنگی مامۆستایان',
+          badge: 'مامۆستایان',
+          action: 'openHujraLessonsModal()'
         }
       ]
     },
@@ -990,6 +1028,75 @@
   }
   window.cancelOfflineQariDownload = cancelOfflineQariDownload;
 
+  // ────────────────────────────────────────────────────────────
+  // V3 · Stage 2: storage quota awareness for offline recitations
+  // ────────────────────────────────────────────────────────────
+  const V3_BYTES_PER_AYAH = 68 * 1024;          // ~68 KB average per ayah file
+  const V3_BYTES_PER_SURAH_FILE = 6 * 1024 * 1024; // ~6 MB average per surah file
+
+  function v3FormatBytes(bytes) {
+    if (!bytes || bytes < 0) return '0 MB';
+    const mb = bytes / (1024 * 1024);
+    if (mb < 1024) return `${mb.toFixed(mb < 10 ? 1 : 0)} MB`;
+    return `${(mb / 1024).toFixed(2)} GB`;
+  }
+
+  async function v3StorageInfo() {
+    if (!navigator.storage || typeof navigator.storage.estimate !== 'function') return null;
+    try {
+      const est = await navigator.storage.estimate();
+      const quota = est.quota || 0;
+      const usage = est.usage || 0;
+      return { quota, usage, free: Math.max(0, quota - usage) };
+    } catch (e) { return null; }
+  }
+
+  async function v3RefreshStorageInfo() {
+    const textEl = document.getElementById('v3StorageText');
+    if (!textEl) return;
+    const info = await v3StorageInfo();
+    if (!info || !info.quota) { textEl.textContent = 'Storage-Info nicht verfügbar'; return; }
+    const pct = Math.min(100, Math.round((info.usage / info.quota) * 100));
+    textEl.innerHTML = `بەردەست: <b>${v3FormatBytes(info.free)}</b> · بەکارهاتوو: ${v3FormatBytes(info.usage)} (${pct}%)`;
+    const bar = document.getElementById('v3StorageBar');
+    if (bar) {
+      bar.style.width = Math.max(2, pct) + '%';
+      bar.style.background = pct > 85 ? 'linear-gradient(90deg,#f59e0b,#ef4444)' : 'linear-gradient(90deg,#38bdf8,#10b981)';
+    }
+  }
+  window.v3RefreshStorageInfo = v3RefreshStorageInfo;
+
+  async function v3EnsureSpace(estimateBytes) {
+    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
+    const info = await v3StorageInfo();
+    if (!info || !info.quota) return true; // browser cannot tell us — never block the user
+    if (info.free >= estimateBytes * 1.15) return true;
+    const needed = v3FormatBytes(estimateBytes);
+    const free = v3FormatBytes(info.free);
+    const go = window.confirm(`⚠️ بۆ ئەم داگرتنە نزیکەی ${needed} پێویستە، بەڵام تەنها ${free} بەردەستە.\n\nهەر بەم حاڵەتە بەردەوام بیت؟`);
+    return !!go;
+  }
+
+  // Verified blob fetch with one automatic retry (flaky mobile networks)
+  async function v3FetchBlob(url, signal) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await fetch(url, { signal, cache: 'no-store' });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const blob = await resp.blob();
+        if (!blob || blob.size < 1024) throw new Error('empty blob');
+        return blob;
+      } catch (err) {
+        if (signal && signal.aborted) throw err;
+        if (attempt === 1) throw err;
+        await new Promise(r => setTimeout(r, 700));
+      }
+    }
+    return null;
+  }
+
+  document.addEventListener('DOMContentLoaded', () => setTimeout(v3RefreshStorageInfo, 1200));
+
   async function startOfflineQariDownload() {
     const qariSel = document.getElementById('settingsOfflineQariSelect');
     const scopeSel = document.getElementById('settingsOfflineScopeSelect');
@@ -1053,6 +1160,11 @@
 
     // Special handler: Mansour Al-Salimi (Surah-level files)
     if (qari === 'Mansour_Al_Salimi') {
+      if (!(await v3EnsureSpace(surahsToDownload.length * V3_BYTES_PER_SURAH_FILE))) {
+        resetBtnUI();
+        if (statusEl) statusEl.textContent = '⏸️ داگرتن هەڵوەشێنرا: شوێنی پێویست بەردەست نییە.';
+        return;
+      }
       let completedSurahs = 0;
       let failedSurahs = 0;
       for (let i = 0; i < surahsToDownload.length; i++) {
@@ -1072,16 +1184,11 @@
           completedSurahs++;
         } else {
           try {
-            const resp = await fetch(cdnUrl, { signal });
-            if (resp.ok) {
-              const blob = await resp.blob();
-              if (blob && blob.size > 0) {
-                window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
-                await saveAyahBlobToDB(key, blob);
-                completedSurahs++;
-              } else {
-                failedSurahs++;
-              }
+            const blob = await v3FetchBlob(cdnUrl, signal);
+            if (blob && blob.size > 0) {
+              window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
+              await saveAyahBlobToDB(key, blob);
+              completedSurahs++;
             } else {
               failedSurahs++;
             }
@@ -1099,6 +1206,7 @@
       resetBtnUI();
       const totalSaved = Object.keys(window.offlineAudioMemoryBlobs).length;
       updateOfflineAudioStatusBadge(totalSaved);
+      v3RefreshStorageInfo();
       if (wasAborted) return;
 
       if (statusEl) {
@@ -1130,6 +1238,12 @@
       return;
     }
 
+    if (!(await v3EnsureSpace(queue.length * V3_BYTES_PER_AYAH))) {
+      resetBtnUI();
+      if (statusEl) statusEl.textContent = '⏸️ داگرتن هەڵوەشێنرا: شوێنی پێویست بەردەست نییە.';
+      return;
+    }
+
     let completed = 0;
     let failed = 0;
     for (let i = 0; i < queue.length; i++) {
@@ -1148,16 +1262,11 @@
         completed++;
       } else {
         try {
-          const resp = await fetch(cdnUrl, { signal });
-          if (resp.ok) {
-            const blob = await resp.blob();
-            if (blob && blob.size > 0) {
-              window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
-              await saveAyahBlobToDB(key, blob);
-              completed++;
-            } else {
-              failed++;
-            }
+          const blob = await v3FetchBlob(cdnUrl, signal);
+          if (blob && blob.size > 0) {
+            window.offlineAudioMemoryBlobs[key] = URL.createObjectURL(blob);
+            await saveAyahBlobToDB(key, blob);
+            completed++;
           } else {
             failed++;
           }
@@ -1174,6 +1283,7 @@
     resetBtnUI();
     const totalSaved = Object.keys(window.offlineAudioMemoryBlobs).length;
     updateOfflineAudioStatusBadge(totalSaved);
+    v3RefreshStorageInfo();
     if (wasAborted) return;
 
     if (statusEl) {
@@ -1264,32 +1374,32 @@
     if (!container) return;
     const surahs = window.ALL_114_SURAHS || (typeof ALL_114_SURAHS !== 'undefined' ? ALL_114_SURAHS : []);
     const activeSurahId = (window.state && window.state.currentSurah) || 1;
+    const lang = window.currentAppLanguage || localStorage.getItem('quran_app_language') || 'ku';
+    const isRTL = lang === 'ku' || lang === 'ar';
+    const L = (ku, de, en, ar) => (lang === 'ar' ? ar : lang === 'en' ? en : lang === 'de' ? de : ku);
+    const digits = (n) => {
+      const s = String(n == null ? '' : n);
+      if (lang === 'de' || lang === 'en') return s;
+      return s.replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[+d]);
+    };
 
     const filtered = surahs.filter(s => matchSurahSmart(s, query));
     if (filtered.length === 0) {
-      container.innerHTML = `<div style="text-align: center; padding: 28px; color: #94a3b8;">Keine Sure gefunden für "${query}".</div>`;
+      container.innerHTML = '<div style="text-align: center; padding: 28px; color: #94a3b8; font-weight: 700;">' + L('هیچ سورەتێک نەدۆزرایەوە.', 'Keine Sure gefunden.', 'No surah found.', 'لم يتم العثور على سورة.') + '</div>';
       return;
     }
 
     container.innerHTML = filtered.map(s => {
       const isCurrent = s.id === activeSurahId;
-      const vCount = s.versesCount || s.ayahCount || 7;
+      const vCount = s.ayahCount || s.versesCount || 7;
       return `
-        <div class="neo3d-surah-item ${isCurrent ? 'active' : ''}" onclick="onSelectSurahFromPicker(${s.id})">
-          <div style="display: flex; align-items: center; gap: 12px;">
-            <div class="neo3d-num-badge">${s.id}</div>
-            <div>
-              <div style="font-weight: 800; color: #f8fafc; font-size: 0.96rem;">
-                ${s.name} <span style="font-size: 0.78rem; color: #94a3b8; font-weight: 600;">(${s.germanMeaning || ''})</span>
-              </div>
-              <div style="font-size: 0.75rem; color: #34d399; font-weight: 600;">
-                ${vCount} Verse · Seite ${s.startPage || 1} · ${s.kurdish || s.revelation || ''}
-              </div>
-            </div>
+        <div class="surah-picker-card ${isCurrent ? 'active' : ''}" onclick="onSelectSurahFromPicker(${s.id})" dir="${isRTL ? 'rtl' : 'ltr'}" style="display: flex; align-items: center; gap: 12px; padding: 11px 14px; background: ${isCurrent ? 'linear-gradient(135deg, rgba(229,184,76,0.22), rgba(16,185,129,0.16))' : 'rgba(22, 17, 14, 0.85)'}; border: 1.5px solid ${isCurrent ? 'var(--gold-primary)' : 'rgba(229, 184, 76, 0.18)'}; border-radius: 14px; cursor: pointer; transition: transform 0.15s, border-color 0.15s; text-align: ${isRTL ? 'right' : 'left'};">
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-family: var(--quran-font); font-size: 1.32rem; color: #fde68a; line-height: 1.65;">${s.arabic || s.name}</div>
+            <div style="font-weight: 800; color: #e2e8f0; font-size: 0.8rem;">${s.name || ''}</div>
+            <div style="font-size: 0.68rem; color: #7f8fa4; margin-top: 3px;">${digits(vCount)} ${L('ئایەت', 'Vers', 'Ayah', 'آية')} · ${L('پەڕە', 'Seite', 'Page', 'صفحة')} ${digits(s.startPage || 1)}</div>
           </div>
-          <div style="font-family: var(--quran-font); font-size: 1.4rem; color: var(--gold-light); direction: rtl;">
-            ${s.arabic}
-          </div>
+          <div style="width: 30px; height: 30px; border-radius: 50%; flex: none; display: flex; align-items: center; justify-content: center; border: 1.5px solid ${isCurrent ? 'var(--gold-primary)' : 'rgba(255,255,255,0.14)'}; color: ${isCurrent ? 'var(--gold-light)' : 'rgba(255,255,255,0.25)'}; font-size: 0.95rem;">${isCurrent ? '✓' : ''}</div>
         </div>
       `;
     }).join('');
@@ -1411,15 +1521,14 @@
     const surahsHtml = matchedSurahs.slice(0, q ? 30 : 114).map(s => {
       return `
         <div class="neo3d-surah-item" onclick="selectSearchResultSurah(${s.id}, ${s.startPage || 1})">
-          <div style="display: flex; align-items: center; gap: 12px;">
-            <div class="neo3d-num-badge">${s.id}</div>
-            <div>
-              <div style="font-weight: 800; font-size: 0.96rem; color: #fff;">${s.name} <span style="font-size: 0.8rem; color: #94a3b8;">(${s.germanMeaning || ''})</span></div>
-              <div style="font-size: 0.76rem; color: #34d399;">Seite ${s.startPage || 1} · ${s.versesCount || 7} Verse · ${s.kurdish || s.revelation || ''}</div>
+          <div style="display: flex; align-items: center; gap: 12px; min-width: 0;">
+            <div style="min-width: 0;">
+              <div style="font-weight: 800; font-size: 0.96rem; color: #fff;">${s.name}</div>
+              <div style="font-size: 0.76rem; color: #34d399;">${s.versesCount || 7} Verse · Seite ${s.startPage || 1}</div>
             </div>
           </div>
-          <div style="font-family: var(--quran-font); font-size: 1.4rem; color: var(--gold-light); direction: rtl;">
-            سورة ${s.arabic}
+          <div style="font-family: var(--quran-font); font-size: 1.4rem; color: var(--gold-light); direction: rtl; white-space: nowrap;">
+            ${s.arabic}
           </div>
         </div>
       `;
@@ -1756,7 +1865,15 @@
         : `Nächster Vers: Sure ${sMeta.name} · Vers ${sheikhQuizState.continuationAyah}`;
     }
     if (targetAr) targetAr.innerHTML = `${sheikhQuizState.nextObj?.ar || ''} <span class="mushaf-rosette">﴿${sheikhQuizState.continuationAyah}﴾</span>`;
-    if (targetDe) targetDe.textContent = sheikhQuizState.nextObj?.de || '';
+    if (targetDe) {
+      const qLang = localStorage.getItem('quran_app_language') || window.currentAppLanguage || 'ku';
+      const nv = sheikhQuizState.nextObj || {};
+      let qText = nv.de || '';
+      if (qLang === 'ku') qText = (window.KURDISH_TAFSIR_DATA && window.KURDISH_TAFSIR_DATA[nv.surahNum] && window.KURDISH_TAFSIR_DATA[nv.surahNum][nv.num]) || nv.ku || '';
+      else if (qLang === 'en') qText = nv.en || '';
+      targetDe.textContent = qText;
+      targetDe.style.direction = (qLang === 'en') ? 'ltr' : 'rtl';
+    }
 
     if (targetBox) {
       targetBox.style.filter = sheikhQuizState.isRevealed ? 'none' : 'blur(10px)';
@@ -2052,10 +2169,10 @@
     if (pctEl) pctEl.textContent = `${pct}%`;
 
     const pagesReadEl = document.getElementById('khatm3dPagesReadLabel');
-    if (pagesReadEl) pagesReadEl.textContent = `${readPages} / 604 Seiten`;
+    if (pagesReadEl) pagesReadEl.textContent = tr(`${readPages} / ٦٠٤ لاپەڕە`, `${readPages} / 604 Seiten`, `${readPages} / 604 pages`, `${readPages} / ٦٠٤ صفحة`);
 
     const curPageBadge = document.getElementById('khatm3dCurrentPageVal');
-    if (curPageBadge) curPageBadge.textContent = `Seite ${simpleKhatm.currentPage}`;
+    if (curPageBadge) curPageBadge.textContent = tr(`لاپەڕەی ${simpleKhatm.currentPage}`, `Seite ${simpleKhatm.currentPage}`, `Page ${simpleKhatm.currentPage}`, `صفحة ${simpleKhatm.currentPage}`);
 
     const pageInput = document.getElementById('khatmDirectPageInput');
     if (pageInput && document.activeElement !== pageInput) {
@@ -2068,53 +2185,66 @@
     }
 
     const isKu = (localStorage.getItem('quran_app_language') === 'ku');
+    function tr(ku, de, en, ar) {
+      const l = localStorage.getItem('quran_app_language') || 'ku';
+      return l === 'ku' ? ku : l === 'en' ? en : l === 'ar' ? ar : de;
+    }
 
     const juzInfoBadge = document.getElementById('khatm3dSurahJuzInfo') || document.getElementById('khatm3dJuzSurahInfo');
     if (juzInfoBadge) {
-      juzInfoBadge.textContent = isKu
-        ? `جزء ${meta.juz} · سُورَة ${meta.surah.arabic}`
-        : `Juz ${meta.juz} · Sure ${meta.surah.id}. ${meta.surah.name} (${meta.surah.arabic})`;
+      juzInfoBadge.textContent = tr(
+        `جزء ${meta.juz} · سُورَة ${meta.surah.arabic}`,
+        `Juz ${meta.juz} · Sure ${meta.surah.id}. ${meta.surah.name} (${meta.surah.arabic})`,
+        `Juz ${meta.juz} · Surah ${meta.surah.id}. ${meta.surah.name} (${meta.surah.arabic})`,
+        `الجزء ${meta.juz} · سورة ${meta.surah.arabic}`
+      );
     }
 
     const dayBadge = document.getElementById('khatm3dDayBadge');
     if (dayBadge) {
-      dayBadge.textContent = isKu
-        ? `ڕۆژی ${currentDay} لە ${simpleKhatm.totalDays}`
-        : `Tag ${currentDay} von ${simpleKhatm.totalDays}`;
+      dayBadge.textContent = tr(
+        `ڕۆژی ${currentDay} لە ${simpleKhatm.totalDays}`,
+        `Tag ${currentDay} von ${simpleKhatm.totalDays}`,
+        `Day ${currentDay} of ${simpleKhatm.totalDays}`,
+        `اليوم ${currentDay} من ${simpleKhatm.totalDays}`
+      );
     }
 
     const dailyGoalEl = document.getElementById('khatm3dDailyGoalLabel');
     if (dailyGoalEl) {
-      dailyGoalEl.textContent = isKu
-        ? `${pagesPerDay} پەڕە / ڕۆژ (ئەمڕۆ: ${simpleKhatm.currentPage} – ${todayTargetEnd})`
-        : `${pagesPerDay} Seiten / Tag (Heute: Seite ${simpleKhatm.currentPage} – ${todayTargetEnd})`;
+      dailyGoalEl.textContent = tr(
+        `${pagesPerDay} پەڕە / ڕۆژ (ئەمڕۆ: ${simpleKhatm.currentPage} – ${todayTargetEnd})`,
+        `${pagesPerDay} Seiten / Tag (Heute: Seite ${simpleKhatm.currentPage} – ${todayTargetEnd})`,
+        `${pagesPerDay} pages / day (today: page ${simpleKhatm.currentPage} – ${todayTargetEnd})`,
+        `${pagesPerDay} صفحات / اليوم (اليوم: صفحة ${simpleKhatm.currentPage} – ${todayTargetEnd})`
+      );
     }
 
     // Dynamic localized labels for stat cards
     const lblJuz = document.getElementById('khatmCardLbl_juz');
-    if (lblJuz) lblJuz.textContent = isKu ? 'جزء و سورەتی ئێستا' : 'AKTUELLER JUZ & SURE';
+    if (lblJuz) lblJuz.textContent = tr('جزء و سورەتی ئێستا', 'AKTUELLER JUZ & SURE', 'CURRENT JUZ & SURAH', 'الجزء والسورة الحالية');
     const lblQuota = document.getElementById('khatmCardLbl_quota');
-    if (lblQuota) lblQuota.textContent = isKu ? 'ئەرکی ئەمڕۆ' : 'HEUTIGES TAGESPENSUM';
+    if (lblQuota) lblQuota.textContent = tr('ئەرکی ئەمڕۆ', 'HEUTIGES TAGESPENSUM', 'TODAY\'S QUOTA', 'مهمة اليوم');
     const lblAjza = document.getElementById('khatmCardLbl_ajza');
-    if (lblAjza) lblAjza.textContent = isKu ? 'جزءە تەواوکراوەکان' : 'ABGESCHLOSSENE AJZĀ\'';
+    if (lblAjza) lblAjza.textContent = tr('جزءە تەواوکراوەکان', 'ABGESCHLOSSENE AJZĀ\'', 'COMPLETED AJZĀ\'', 'الأجزاء المكتملة');
 
     const lblInputTitle = document.getElementById('khatmPageInputTitle');
-    if (lblInputTitle) lblInputTitle.textContent = isKu ? 'لاپەڕەی ئێستای خەتم (۱-۶۰۴):' : 'Aktuelle Khatm-Seite (1–604):';
+    if (lblInputTitle) lblInputTitle.textContent = tr('لاپەڕەی ئێستای خەتم (۱-۶۰۴):', 'Aktuelle Khatm-Seite (1–604):', 'Current Khatm page (1–604):', 'صفحة الختم الحالية (١–٦٠٤):');
     const lblOpenBtn = document.getElementById('khatmOpenPageBtnLabel');
-    if (lblOpenBtn) lblOpenBtn.textContent = isKu ? 'کردنەوە ➔' : 'Öffnen ➔';
+    if (lblOpenBtn) lblOpenBtn.textContent = tr('کردنەوە ➔', 'Öffnen ➔', 'Open ➔', 'فتح ➔');
 
     const lblCompleteDaily = document.getElementById('khatmCompleteDailyLabel');
-    if (lblCompleteDaily) lblCompleteDaily.textContent = isKu ? 'بەشی ئەمڕۆ وەک خوێندراو دیاری بکە' : 'Tagespensum als gelesen markieren';
+    if (lblCompleteDaily) lblCompleteDaily.textContent = tr('بەشی ئەمڕۆ وەک خوێندراو دیاری بکە', 'Tagespensum als gelesen markieren', 'Mark today\'s quota as read', 'حدد مهمة اليوم كمقروءة');
 
     const planLbl30 = document.getElementById('khatmPlanLabel_30');
-    if (planLbl30) planLbl30.textContent = isKu ? '۳۰ ڕۆژ' : '30 Tage';
+    if (planLbl30) planLbl30.textContent = tr('۳۰ ڕۆژ', '30 Tage', '30 days', '٣٠ يومًا');
     const planLbl60 = document.getElementById('khatmPlanLabel_60');
-    if (planLbl60) planLbl60.textContent = isKu ? '۶۰ ڕۆژ' : '60 Tage';
+    if (planLbl60) planLbl60.textContent = tr('۶۰ ڕۆژ', '60 Tage', '60 days', '٦٠ يومًا');
     const planLbl90 = document.getElementById('khatmPlanLabel_90');
-    if (planLbl90) planLbl90.textContent = isKu ? '۹۰ ڕۆژ' : '90 Tage';
+    if (planLbl90) planLbl90.textContent = tr('۹۰ ڕۆژ', '90 Tage', '90 days', '٩٠ يومًا');
 
     const accordionTitle = document.getElementById('khatmAjzaAccordionTitle');
-    if (accordionTitle) accordionTitle.textContent = isKu ? '📖 ۳۰ جزءی قورئان (علامت‌داری جزءەکان)' : '📖 30 Ajzā\'-Übersicht & Häkchen';
+    if (accordionTitle) accordionTitle.textContent = tr('📖 ۳۰ جزءی قورئان (علامت‌داری جزءەکان)', '📖 30 Ajzā\'-Übersicht & Häkchen', '📖 30 Ajzā\' overview & checklist', '📖 نظرة عامة على ٣٠ جزءًا وقائمة التحقق');
 
     // Count completed Ajza
     const completedAjzaMap = simpleKhatm.completedAjza || {};
@@ -2122,9 +2252,12 @@
 
     const ajzaDoneEl = document.getElementById('khatm3dAjzaDoneLabel');
     if (ajzaDoneEl) {
-      ajzaDoneEl.textContent = isKu
-        ? `${doneCount} لە ۳۰ جزء خوێندراوە (${Math.round((doneCount / 30) * 100)}%)`
-        : `${doneCount} von 30 Ajzā' erledigt (${Math.round((doneCount / 30) * 100)}%)`;
+      ajzaDoneEl.textContent = tr(
+        `${doneCount} لە ۳۰ جزء خوێندراوە (${Math.round((doneCount / 30) * 100)}%)`,
+        `${doneCount} von 30 Ajzā' erledigt (${Math.round((doneCount / 30) * 100)}%)`,
+        `${doneCount} of 30 Ajzā' completed (${Math.round((doneCount / 30) * 100)}%)`,
+        `${doneCount} من ٣٠ جزءًا مكتمل (${Math.round((doneCount / 30) * 100)}%)`
+      );
     }
 
     const ajzaCounter = document.getElementById('khatm3dAjzaDoneCounter');
@@ -2372,6 +2505,12 @@
   // Unify openTafsirNamiPdfModalForSurah to open the dedicated Tafsir Nami Book Reader cleanly
   window.openTafsirNamiPdfModalForSurah = function (surahNum) {
     const sNum = parseInt(surahNum, 10) || (window.state && window.state.tafsirSurah) || 1;
+    /* r104: ALL PDF entries open the working QkHub page reader directly — it renders straight from the
+       bundled local PDF, no download step (the old dedicated tab asked the user to download first). */
+    if (window.QkHub && typeof window.QkHub.openPdfReader === 'function') {
+      window.QkHub.openPdfReader({ surah: sNum });
+      return;
+    }
     window.switchMainTab('tafsirPdf');
     setTimeout(() => {
       const sel = document.getElementById('namiDedicatedSurahSelect');
@@ -2382,6 +2521,9 @@
   };
 
   const cachedNamiPdfDocs = {};
+  const namiPdfPromises = {};
+  // One canvas can host only one pdf.js render at a time.
+  let namiCurrentRenderTask = null;
   const NAMI_VOL_CONFIG = {
     1: { maxPage: 576, file: 'TafsirNami_PDFs/tafsir_nami_vol1.pdf', surahStart: 1, surahEnd: 9 },
     2: { maxPage: 496, file: 'TafsirNami_PDFs/tafsir_nami_vol2.pdf', surahStart: 10, surahEnd: 28 },
@@ -2637,7 +2779,7 @@
     window.renderDedicatedNamiPdf(curPage);
   };
 
-  window.renderDedicatedNamiPdf = async function (pageNum, explicitSurahId) {
+  async function namiRenderPdfImpl(pageNum, explicitSurahId) {
     const vol = window.currentDedicatedNamiVol || 1;
     const cfg = NAMI_VOL_CONFIG[vol] || NAMI_VOL_CONFIG[1];
     const safePage = Math.max(1, Math.min(cfg.maxPage, parseInt(pageNum, 10) || 1));
@@ -2711,6 +2853,10 @@
       // PDF MODE: Strictly show scanned PDF Canvas, NEVER show text sheet
       if (textBackup) textBackup.style.display = 'none';
 
+      // The three volumes are bundled next to the app and mirrored on GitHub Pages.
+      // file:// cannot fetch local bytes, so the loader below falls back to the
+      // public GitHub Pages copy of the same PDF (CORS-enabled).
+
       if (canvas && typeof pdfjsLib !== 'undefined') {
         try {
           if (loading) {
@@ -2726,31 +2872,52 @@
               pdfjsLib.GlobalWorkerOptions.workerSrc = 'pdf.worker.min.js';
             }
 
-            // Load PDF bytes locally into memory as Uint8Array - completely eliminates range 206 negotiation errors
-            let docData = null;
-            try {
-              const pdfResp = await fetch(pdfUrl);
-              if (pdfResp.ok) {
-                const buf = await pdfResp.arrayBuffer();
-                docData = new Uint8Array(buf);
-              }
-            } catch (fetchErr) {
-              console.warn('Local buffer fetch fallback:', fetchErr);
-            }
+            // Load PDF bytes locally into memory as Uint8Array - completely eliminates range 206 negotiation errors.
+            // A 200 response with zero bytes (missing / not-yet-uploaded volume) must NOT be
+            // handed to pdf.js: it reports the confusing "PDF file is empty" error.
+            // Several UI events ask for the same volume at once; share one download.
+            if (!namiPdfPromises[vol]) {
+              namiPdfPromises[vol] = (async () => {
+                let docData = null;
+                // 1) the bundled file (fast, offline-capable) then 2) the GitHub Pages mirror.
+                const fileName = pdfUrl.split('/').pop();
+                const pdfSources = [pdfUrl, 'https://ibolaahmad-lab.github.io/quran-family/TafsirNami_PDFs/' + fileName];
+                for (const src of pdfSources) {
+                  try {
+                    const pdfResp = await fetch(src, { cache: 'no-store' });
+                    if (pdfResp.ok) {
+                      const buf = await pdfResp.arrayBuffer();
+                      if (buf && buf.byteLength > 1024) { docData = new Uint8Array(buf); break; }
+                    }
+                  } catch (fetchErr) {
+                    console.warn('PDF source failed:', src, fetchErr);
+                  }
+                }
 
-            const loadingTask = pdfjsLib.getDocument(docData ? {
-              data: docData,
-              disableWorker: true,
-              disableFontFace: true
-            } : {
-              url: pdfUrl,
-              disableRange: true,
-              disableStream: true,
-              disableAutoFetch: false,
-              disableWorker: true,
-              disableFontFace: true
-            });
-            cachedNamiPdfDocs[vol] = await loadingTask.promise;
+                const urlOpts = {
+                  url: pdfUrl,
+                  disableRange: true,
+                  disableStream: true,
+                  disableAutoFetch: false,
+                  disableWorker: true,
+                  disableFontFace: true
+                };
+                let loadingTask;
+                if (docData) {
+                  loadingTask = pdfjsLib.getDocument({ data: docData, disableWorker: true, disableFontFace: true });
+                  try {
+                    return await loadingTask.promise;
+                  } catch (dataErr) {
+                    console.warn('Buffered PDF load failed, retrying via URL:', dataErr);
+                    loadingTask = pdfjsLib.getDocument(urlOpts);
+                    return await loadingTask.promise;
+                  }
+                }
+                loadingTask = pdfjsLib.getDocument(urlOpts);
+                return await loadingTask.promise;
+              })().finally(() => { delete namiPdfPromises[vol]; });
+            }
+            cachedNamiPdfDocs[vol] = await namiPdfPromises[vol];
           }
 
           const doc = cachedNamiPdfDocs[vol];
@@ -2763,10 +2930,25 @@
           const scale = Math.max(0.65, targetWidth / viewport1.width);
           const viewport = page.getViewport({ scale });
 
+          // Serialize renders: two concurrent page.render() calls on the same
+          // canvas throw "Cannot use the same canvas during multiple render()
+          // operations", which surfaced as "the Nami volumes do not load".
+          if (namiCurrentRenderTask) {
+            const prev = namiCurrentRenderTask;
+            namiCurrentRenderTask = null;
+            try { prev.cancel(); } catch (errCancel) {}
+            try { await prev.promise; } catch (errPrev) {}
+          }
+
           canvas.height = viewport.height;
           canvas.width = viewport.width;
           const ctx = canvas.getContext('2d');
-          await page.render({ canvasContext: ctx, viewport: viewport }).promise;
+          namiCurrentRenderTask = page.render({ canvasContext: ctx, viewport: viewport });
+          try {
+            await namiCurrentRenderTask.promise;
+          } finally {
+            namiCurrentRenderTask = null;
+          }
 
           canvas.style.display = 'block';
           canvas.style.maxWidth = '100%';
@@ -2775,14 +2957,27 @@
           canvas.style.boxShadow = '0 6px 25px rgba(0,0,0,0.85)';
           canvas.style.marginBottom = '16px';
         } catch (e) {
+          if (e && (e.name === 'RenderingCancelledException' || e.name === 'AbortException')) return;
           console.warn('PDF render error:', e);
+          if (mode !== 'text') {
+            window.currentNamiDisplayMode = 'text';
+            try {
+              if (typeof window.setNamiDisplayMode === 'function') { window.setNamiDisplayMode('text'); return; }
+            } catch (e2) {}
+            return window.renderDedicatedNamiPdf(safePage, explicitSurahId);
+          }
           if (canvas) canvas.style.display = 'none';
           if (loading) {
             loading.style.display = 'flex';
             loading.innerHTML = `
-              <div style="background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.35); border-radius: 12px; padding: 12px 16px; color: #fca5a5; font-size: 0.85rem; text-align: center;">
-                <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.2rem; margin-bottom: 6px; color: #f87171;"></i>
-                <div>نەتوانرا پەڕەی کتێبەکە باربکرێت (${e.message || 'Error'}).</div>
+              <div style="background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.35); border-radius: 12px; padding: 16px 18px; color: #fca5a5; font-size: 0.85rem; text-align: center; max-width: 340px; font-family: inherit;">
+                <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.35rem; margin-bottom: 8px; color: #f87171;"></i>
+                <div style="font-weight: 800; margin-bottom: 4px;">نەتوانرا پەڕەی کتێبەکە باربکرێت</div>
+                <div style="font-size: 0.75rem; opacity: 0.85; margin-bottom: 10px;">فایلی <b style="font-family: monospace;">${cfg.file}</b> نەخوێنرایەوە. دڵنیابە فایلەکە لە فۆڵدەری <b style="font-family: monospace;">TafsirNami_PDFs</b> دایە و ئەپەکە بە سێرڤەرێک کراوەتەوە.</div>
+                <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
+                  <button onclick="try { Object.keys(cachedNamiPdfDocs).forEach(function (k) { delete cachedNamiPdfDocs[k]; }); } catch (err) {} renderDedicatedNamiTafsir();" style="padding: 7px 14px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.12); color: #fff; font-weight: 800; font-size: 0.78rem; cursor: pointer; font-family: inherit;">🔄 دووبارە هەوڵدان</button>
+                  <a href="${cfg.file}" target="_blank" rel="noopener" style="padding: 7px 14px; border-radius: 9px; border: 1px solid rgba(52,211,153,0.4); background: rgba(16,185,129,0.15); color: #6ee7b7; font-weight: 800; font-size: 0.78rem; text-decoration: none; font-family: inherit;">↗ کردنەوە لە پەنجەرەی نوێ</a>
+                </div>
               </div>
             `;
           }
@@ -2799,6 +2994,15 @@
         }
       }
     }
+  }
+
+  // Serialize PDF page renders: pdf.js cannot render two pages on the same
+  // canvas at once, and the tab emits several render requests in a burst.
+  let namiRenderQueue = Promise.resolve();
+  window.renderDedicatedNamiPdf = function (pageNum, explicitSurahId) {
+    const run = () => namiRenderPdfImpl(pageNum, explicitSurahId);
+    namiRenderQueue = namiRenderQueue.then(run, run);
+    return namiRenderQueue;
   };
 
   // ============================================================
@@ -5717,6 +5921,7 @@
   // Ensures clicking a verse in Tafsir plays ONLY that single verse!
   // ============================================================
   let currentTafsirAudio = null;
+  window.currentTafsirAudio = null;
   let currentTafsirPlayingKey = null;
 
   window.playSingleTafsirAyah = function (surah, ayah) {
@@ -5727,6 +5932,7 @@
     if (currentTafsirAudio && currentTafsirPlayingKey === key) {
       try { currentTafsirAudio.pause(); } catch (e) {}
       currentTafsirAudio = null;
+      window.currentTafsirAudio = null;
       currentTafsirPlayingKey = null;
       updateTafsirCardsPlayingState();
       return;
@@ -5735,6 +5941,7 @@
     if (currentTafsirAudio) {
       try { currentTafsirAudio.pause(); } catch (e) {}
       currentTafsirAudio = null;
+      window.currentTafsirAudio = null;
     }
 
     if (typeof audio !== 'undefined' && audio && !audio.paused) {
@@ -5751,11 +5958,13 @@
     const fallbackUrl = `https://everyayah.com/data/Alafasy_128kbps/${sStr}${aStr}.mp3`;
 
     currentTafsirAudio = new Audio(primaryUrl);
+    window.currentTafsirAudio = currentTafsirAudio;
     currentTafsirPlayingKey = key;
     updateTafsirCardsPlayingState();
 
     currentTafsirAudio.onended = function () {
       currentTafsirAudio = null;
+      window.currentTafsirAudio = null;
       currentTafsirPlayingKey = null;
       updateTafsirCardsPlayingState();
     };
@@ -5807,6 +6016,9 @@
   window.openTafsirNamiPdfModal = function (vol, page) {
     window.currentDedicatedNamiVol = vol || 1;
     window.currentDedicatedNamiPage = page || 1;
+    // Entry point from the «printed book»: open the scanned volume itself
+    // (the three PDF books are bundled next to the app).
+    window.currentNamiDisplayMode = 'pdf';
     window.switchMainTab('tafsirPdf');
   };
 
@@ -5814,7 +6026,13 @@
     const sel = document.getElementById('namiDedicatedSurahSelect');
     if (sel && sel.options.length === 0) {
       const surahs = window.ALL_114_SURAHS || [];
-      sel.innerHTML = surahs.map(s => '<option value="' + s.id + '">' + s.id + '. سورة ' + (s.arabic || s.name) + ' (' + (s.kurdish || s.germanMeaning || s.name) + ')</option>').join('');
+      const _lng = window.currentAppLanguage || localStorage.getItem('quran_app_language') || 'ku';
+      const _rtl = _lng === 'ku' || _lng === 'ar';
+      sel.innerHTML = surahs.map(s => {
+        const _ar = s.arabic ? 'سورة ' + s.arabic : (s.name || '');
+        const _label = _rtl ? _ar : ((s.name || '') + ' · ' + _ar);
+        return '<option value="' + s.id + '">' + _label + '</option>';
+      }).join('');
     }
     const targetSurah = (window.state && window.state.tafsirSurah) || 1;
     if (sel) sel.value = targetSurah;
@@ -5822,6 +6040,7 @@
       window.setNamiDisplayMode(window.currentNamiDisplayMode || 'text');
     }
     window.onDedicatedNamiSurahChanged(targetSurah);
+    if (typeof window.syncDedicatedNamiSlider === 'function') window.syncDedicatedNamiSlider();
   };
 
 

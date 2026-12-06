@@ -1232,17 +1232,44 @@ function renderDedicatedBookmarks() {
     bookmarks = JSON.parse(localStorage.getItem('quran_bookmarks') || '[]');
   } catch (e) { bookmarks = []; }
 
-  if (bookmarks.length === 0) {
-    container.innerHTML = '<div style="text-align: center; padding: 24px; color: #94a3b8;" data-i18n="no_bookmarks">Noch keine Lesezeichen gespeichert.</div>';
+  const searchInput = document.getElementById('bookmarksSearchInput');
+  const countEl = document.getElementById('bookmarksSearchCount');
+  const q = (searchInput && searchInput.value || '').trim().toLowerCase();
+
+  let filtered = bookmarks;
+  if (q) {
+    filtered = bookmarks.filter(b => {
+      const haystack = [
+        b.surahNo, b.ayahNo, b.surahName, b.arabic, b.source, b.label || ''
+      ].join(' ').toLowerCase();
+      return haystack.indexOf(q) >= 0;
+    });
+  }
+
+  if (countEl) {
+    countEl.textContent = filtered.length + ' of ' + bookmarks.length + ' bookmarks';
+  }
+
+  if (filtered.length === 0) {
+    container.innerHTML = q
+      ? '<div style="text-align: center; padding: 24px; color: #94a3b8;">No bookmarks match your search.</div>'
+      : '<div style="text-align: center; padding: 24px; color: #94a3b8;">No bookmarks saved yet.</div>';
     return;
   }
 
-  container.innerHTML = bookmarks.map((b, idx) => {
+  container.innerHTML = filtered.map((b, idx) => {
+    const label = b.label || '—';
     return `
       <div style="background: rgba(18, 14, 11, 0.9); border: 1.5px solid var(--gold-border); border-radius: 12px; padding: 12px 14px;">
         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-          <span style="font-weight: 700; color: var(--gold-light); font-size: 0.9rem;">Sure ${b.surahNo} : Vers ${b.ayahNo}</span>
-          <button onclick="removeBookmark(${idx}); renderDedicatedBookmarks();" style="background: none; border: none; color: #ef4444; font-size: 0.9rem; cursor: pointer;"><i class="fa-solid fa-trash-can"></i></button>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <span style="font-weight: 700; color: var(--gold-light); font-size: 0.9rem;">Sure ${b.surahNo} : Vers ${b.ayahNo}</span>
+            ${label !== '—' ? '<span style="font-size:0.72rem;color:#bbb;background:rgba(255,255,255,.08);padding:2px 8px;border-radius:6px;border:1px solid rgba(255,255,255,.12);">' + escHtml(label) + '</span>' : ''}
+          </div>
+          <div style="display: flex; gap: 6px;">
+            <button onclick="editBookmarkLabel(${idx});" style="background:none;border:none;color:#fcd34d;font-size:0.9rem;cursor:pointer;"><i class="fa-solid fa-pen"></i></button>
+            <button onclick="removeBookmark(${idx}); renderDedicatedBookmarks();" style="background:none;border:none;color:#ef4444;font-size:0.9rem;cursor:pointer;"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
         </div>
         <div style="font-family: var(--quran-font); font-size: 1.15rem; color: #f8fafc; line-height: 1.6; direction: rtl; text-align: right; margin-bottom: 8px;">${b.arabic}</div>
         <button onclick="jumpToBookmarkedVerse(${b.surahNo}, ${b.ayahNo})" style="width: 100%; padding: 6px; border-radius: 8px; border: 1px solid var(--gold-border); background: rgba(229, 184, 76, 0.15); color: var(--gold-light); font-weight: 700; font-size: 0.8rem; cursor: pointer;">
@@ -1251,6 +1278,32 @@ function renderDedicatedBookmarks() {
       </div>
     `;
   }).join('');
+}
+
+function escHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function editBookmarkLabel(idx) {
+  let bookmarks = [];
+  try {
+    bookmarks = JSON.parse(localStorage.getItem('quran_bookmarks') || '[]');
+  } catch (e) { bookmarks = []; }
+  if (!bookmarks[idx]) return;
+  const cur = bookmarks[idx].label || '';
+  const neu = prompt('ناوی لیبل بگۆرە:', cur);
+  if (neu === null) return;
+  bookmarks[idx].label = neu;
+  localStorage.setItem('quran_bookmarks', JSON.stringify(bookmarks));
+  renderDedicatedBookmarks();
+  if (typeof showToast === 'function') {
+    showToast('ليبل نوێهدۆزرایەوە');
+  }
 }
 
 function removeBookmark(idx) {
@@ -1297,12 +1350,14 @@ function toggleVerseBookmark(surahNo, ayahNo, arabicText, sectionSource) {
       showToast('⭐ Lesezeichen für Sure ' + s + ':' + a + ' entfernt');
     }
   } else {
+    const label = prompt('ناوی لیبل بۆ لەسەر لەپێگەیەکە (زۆر بێ بەكار دەێنێ):', '');
     bookmarks.unshift({
       surahNo: s,
       ayahNo: a,
       surahName: sName,
       arabic: arabicText || '',
       source: sectionSource || 'Muṣḥaf',
+      label: label || '',
       savedAt: new Date().toISOString()
     });
     localStorage.setItem('quran_bookmarks', JSON.stringify(bookmarks));
@@ -1418,8 +1473,12 @@ function populateDedicatedNamiSurahSelect() {
 
   const surahs = (typeof ALL_114_SURAHS !== 'undefined' ? ALL_114_SURAHS : (window.ALL_114_SURAHS || []));
   if (surahs.length === 0) return;
+  const lang = window.currentAppLanguage || localStorage.getItem('quran_app_language') || 'ku';
+  const rtl = lang === 'ku' || lang === 'ar';
   sel.innerHTML = surahs.map(s => {
-    return `<option value="${s.id}">${s.id}. سورة ${s.arabic || s.name} (${s.kurdish || s.germanMeaning || s.name})</option>`;
+    const ar = s.arabic ? 'سورة ' + s.arabic : (s.name || '');
+    const label = rtl ? ar : ((s.name || '') + ' · ' + ar);
+    return '<option value="' + s.id + '">' + label + '</option>';
   }).join('');
 }
 
@@ -1493,8 +1552,21 @@ function onDedicatedNamiSurahChanged(surahId) {
   renderDedicatedNamiPdf(currentDedicatedNamiPage);
 }
 
+function syncDedicatedNamiSlider() {
+  const cfg = DEDICATED_NAMI_VOLS[currentDedicatedNamiVol] || DEDICATED_NAMI_VOLS[1];
+  const slider = document.getElementById('namiDedicatedSlider');
+  const ends = document.getElementById('namiDedicatedSliderEnds');
+  const lang = window.currentAppLanguage || localStorage.getItem('quran_app_language') || 'ku';
+  const rtl = lang === 'ku' || lang === 'ar';
+  const num = (n) => (lang === 'de' || lang === 'en') ? String(n) : String(n).replace(/[0-9]/g, d => '٠١٢٣٤٥٦٧٨٩'[+d]);
+  if (slider) { slider.max = String(cfg.maxPage); slider.value = String(currentDedicatedNamiPage); }
+  if (ends) ends.textContent = '/ ' + num(cfg.maxPage);
+}
+window.syncDedicatedNamiSlider = syncDedicatedNamiSlider;
+
 async function renderDedicatedNamiPdf(pageNum) {
   currentDedicatedNamiPage = pageNum;
+  if (typeof syncDedicatedNamiSlider === 'function') syncDedicatedNamiSlider();
   const pageInput = document.getElementById('namiDedicatedPageInput');
   if (pageInput) pageInput.value = pageNum;
 
@@ -1592,6 +1664,7 @@ window.resetDhikrCounter = resetDhikrCounter;
 window.nextDhikrItem = nextDhikrItem;
 window.prevDhikrItem = prevDhikrItem;
 window.renderDedicatedBookmarks = renderDedicatedBookmarks;
+window.editBookmarkLabel = editBookmarkLabel;
 window.removeBookmark = removeBookmark;
 window.jumpToBookmarkedVerse = jumpToBookmarkedVerse;
 window.renderDedicatedSearch = renderDedicatedSearch;
@@ -2378,6 +2451,55 @@ function toggleTarteelRecitation() {
 }
 window.toggleTarteelRecitation = toggleTarteelRecitation;
 
+// When the reciter moves on to a later ayah while the aligner is still pinned to
+// an earlier one, detect the jump from the spoken words instead of freezing.
+function v3ScoreVerseForTokens(verse, tokens) {
+  const { normWords } = getCleanTarteelVerseParts(verse);
+  if (!normWords || !normWords.length || !tokens || !tokens.length) return 0;
+  const set = new Set(normWords);
+  const seen = new Set();
+  for (const t of tokens) {
+    if (set.has(t)) seen.add(t);
+  }
+  return seen.size / normWords.length;
+}
+
+function v3GuessSpokenVerse(tokens) {
+  const verses = getTarteelVersesForPage(tarteelState.page) || [];
+  let best = null;
+  for (const v of verses) {
+    const s = v3ScoreVerseForTokens(v, tokens);
+    if (!best || s > best.score) best = { verse: v, score: s };
+  }
+  return best;
+}
+
+// V3.2 — near-complete healing. Reciters usually stop right before the ayah-end
+// marker; if the last one or two words are not recognised the cursor used to stay
+// pinned there forever ("stuck at the circled marker"). These helpers finish the
+// ayah instead of freezing.
+let v3AyahSilenceTimer = null;
+function v3ClearAyahSilenceTimer() {
+  if (v3AyahSilenceTimer) { clearTimeout(v3AyahSilenceTimer); v3AyahSilenceTimer = null; }
+}
+function v3ArmAyahSilenceHeal(targetV, totalWords, rawText) {
+  v3ClearAyahSilenceTimer();
+  if (!targetV || !totalWords || totalWords < 3) return;
+  const key = targetV.surahNum + ':' + targetV.num;
+  v3AyahSilenceTimer = setTimeout(() => {
+    v3AyahSilenceTimer = null;
+    if (!tarteelState.isRecording) return;
+    if ((tarteelState.surah + ':' + tarteelState.targetAyah) !== key) return;
+    const revealed = tarteelState.revealedWords[key] || 0;
+    const remaining = totalWords - revealed;
+    // 1–2 words left is the classic "stopped at the ayah-end marker" case.
+    if (revealed < 2 || remaining < 1 || remaining > 2) return;
+    tarteelState.revealedWords[key] = totalWords;
+    updateProgressiveWordDOM(targetV.surahNum, targetV.num, revealed, totalWords);
+    onAyahSuccessfullyRecognized(targetV, rawText || '');
+  }, 8500);
+}
+
 // Unified Stateful Delta-Token Stream Handler (Groq Whisper, Tarteel Offline WASM & Google Live)
 function feedTarteelDeltaTokens(deltaTokens, rawDisplayText) {
   if (!tarteelState.isRecording && !window._qvai_flushing) return;
@@ -2424,6 +2546,7 @@ function feedTarteelDeltaTokens(deltaTokens, rawDisplayText) {
       tarteelState.revealedWords[targetKey] = res.matchedWords;
       playTarteelTone('wordSuccess');
       updateProgressiveWordDOM(targetV.surahNum, targetV.num, currentRevealed, res.matchedWords);
+      v3ArmAyahSilenceHeal(targetV, res.totalWords, rawDisplayText);
     }
 
     if (scoreBadge) {
@@ -2440,6 +2563,45 @@ function feedTarteelDeltaTokens(deltaTokens, rawDisplayText) {
       }
       tokensQueue = carryTokens;
     } else {
+      // No word progress on the pinned ayah: if the reciter clearly moved on to a
+      // LATER verse, follow them instead of staying locked on the old target.
+      const guess = v3GuessSpokenVerse(tokensQueue);
+      if (guess && guess.score >= 0.6) {
+        const sameTarget = (guess.verse.num === targetV.num && guess.verse.surahNum === targetV.surahNum);
+        const targetScore = v3ScoreVerseForTokens(targetV, tokensQueue);
+        if (!sameTarget && targetScore <= 0.35) {
+          tarteelState.surah = guess.verse.surahNum;
+          tarteelState.targetAyah = guess.verse.num;
+          tarteelAlignedKey = '';
+          syncTarteelAlignerToTarget(true);
+          onAyahSuccessfullyRecognized(guess.verse, rawDisplayText || tokensQueue.join(' '));
+          if (tarteelState.isRecording && tarteelState.reciteMode === 'continuous') {
+            tokensQueue = [];
+            continue;
+          }
+        }
+      }
+
+      // Nearly finished (1–2 words left) but the stream only repeats words we
+      // already matched: count consecutive stalls and close the ayah so the
+      // highlighter can move on instead of freezing on the ayah-end marker.
+      const remainingWords = res.totalWords - res.matchedWords;
+      if (res.matchedWords >= 2 && remainingWords >= 1 && remainingWords <= 2) {
+        tarteelState._nearStall = tarteelState._nearStall || {};
+        tarteelState._nearStall[targetKey] = (tarteelState._nearStall[targetKey] || 0) + 1;
+        if (tarteelState._nearStall[targetKey] >= 3) {
+          delete tarteelState._nearStall[targetKey];
+          v3ClearAyahSilenceTimer();
+          tarteelState.revealedWords[targetKey] = res.totalWords;
+          updateProgressiveWordDOM(targetV.surahNum, targetV.num, res.matchedWords, res.totalWords);
+          onAyahSuccessfullyRecognized(targetV, rawDisplayText || tokensQueue.join(' '));
+          if (tarteelState.reciteMode === 'single' || !tarteelState.isRecording) break;
+          tokensQueue = [];
+          continue;
+        }
+      } else if (tarteelState._nearStall) {
+        delete tarteelState._nearStall[targetKey];
+      }
       break;
     }
   }
@@ -2459,6 +2621,7 @@ window.processTarteelSpokenText = function(text) {
 
 function startTarteelRecitation() {
   tarteelState.isRecording = true;
+  tarteelState.userStopped = false;
   tarteelState.isPacingPause = false;
   tarteelState.timerSeconds = 0;
   tarteelState.ignoreSpeechBeforeTime = 0;
@@ -2548,7 +2711,8 @@ function onAyahSuccessfullyRecognized(targetV, spoken) {
   const curIdx = verses.findIndex(v => v.num === targetV.num && v.surahNum === targetV.surahNum);
 
   if (tarteelState.reciteMode === 'single') {
-    stopTarteelRecitation();
+    tarteelState.userStopped = false;
+    stopTarteelRecitation(true);
     if (curIdx >= 0 && curIdx < verses.length - 1) {
       tarteelState.targetAyah = verses[curIdx + 1].num;
       tarteelState.surah = verses[curIdx + 1].surahNum;
@@ -2561,6 +2725,14 @@ function onAyahSuccessfullyRecognized(targetV, spoken) {
     if (typeof showToast === 'function') {
       showToast(getTarteelText('matchSuccess', targetV.num));
     }
+    // Auto-continue: single-verse mode used to stop the microphone after every
+    // ayah, so recitation appeared to freeze mid-session. Resume listening by
+    // itself unless the user pressed stop.
+    setTimeout(() => {
+      if (!tarteelState.isRecording && !tarteelState.userStopped && tarteelState.reciteMode === 'single') {
+        startTarteelRecitation();
+      }
+    }, 900);
   } else {
     // Mode 2: Continuous (Default!) -> Advance targetAyah IMMEDIATELY with ZERO deaf pause so next ayah words are never dropped!
     if (curIdx >= 0 && curIdx < verses.length - 1) {
@@ -2598,7 +2770,8 @@ function onAyahRecitationMistake(targetV, spoken, accuracyPct) {
   }
 }
 
-function stopTarteelRecitation() {
+function stopTarteelRecitation(autoStopped) {
+  if (!autoStopped) tarteelState.userStopped = true;
   tarteelState.isRecording = false;
   tarteelState.isPacingPause = false;
 
@@ -2700,6 +2873,17 @@ function renderTarteelMushafPage() {
   if (!verses || verses.length === 0) {
     stage.innerHTML = '<div style="text-align: center; color: #94a3b8; padding: 40px;">...</div>';
     return;
+  }
+
+  // The remembered target must exist on the visible page, otherwise nothing is
+  // ever highlighted and the aligner waits on an ayah that is no longer shown
+  // (this is what made recognition look "locked" after changing page/surah).
+  const targetOnPage = verses.some(v => v.num === tarteelState.targetAyah && v.surahNum === tarteelState.surah);
+  if (!targetOnPage) {
+    tarteelState.surah = verses[0].surahNum;
+    tarteelState.targetAyah = verses[0].num;
+    tarteelAlignedKey = '';
+    if (typeof syncTarteelAlignerToTarget === 'function') syncTarteelAlignerToTarget(true);
   }
 
   const firstV = verses[0];

@@ -21,18 +21,60 @@
   let audioPlayer = null;
 
   function initAudio() {
-    if (!audioPlayer) {
-      audioPlayer = new Audio();
-      audioPlayer.preload = 'metadata';
+    // The real player is the <audio> element inside the player sheet.
+    // Keeping this hook avoids changing the public open() flow.
+  }
 
-      audioPlayer.addEventListener('play', () => { isPlaying = true; });
-      audioPlayer.addEventListener('pause', () => { isPlaying = false; });
-      audioPlayer.addEventListener('ended', () => {
-        isPlaying = false;
-        playNextLesson();
+  function showHujraAudioFallback(message) {
+    const btn = document.getElementById('hujraAudioStartBtn');
+    if (btn) btn.style.display = 'inline-flex';
+    if (message && typeof window.showToast === 'function') {
+      window.showToast(message);
+    }
+  }
+
+  // Mobile Safari/Chrome often ignore the autoplay attribute even when the
+  // element is created after a tap. Calling play() inside the same tap and
+  // exposing a visible fallback button makes lessons start reliably.
+  function startInAppAudio() {
+    const el = document.getElementById('hujraHtml5Audio');
+    if (!el) return;
+    audioPlayer = el;
+    el.addEventListener('play', () => {
+      isPlaying = true;
+      const btn = document.getElementById('hujraAudioStartBtn');
+      if (btn) btn.style.display = 'none';
+    });
+    el.addEventListener('pause', () => { isPlaying = false; });
+    el.addEventListener('ended', () => {
+      isPlaying = false;
+      playNextLesson();
+    });
+    el.addEventListener('error', () => {
+      showHujraAudioFallback('⚠️ فایلی دەنگی نەتوانرا بپەخشرێت. پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.');
+    });
+
+    const attempt = el.play();
+    if (attempt && typeof attempt.catch === 'function') {
+      attempt.catch((err) => {
+        console.warn('[Hujra] Playback was blocked:', err);
+        if (err && err.name === 'NotSupportedError') {
+          showHujraAudioFallback('⚠️ ئەم فایلی دەنگی لەم وێبگەرە پشتگیری نەکراوە. دوگمەی پەخش لە خوارەوە بەکاربهێنە.');
+        } else {
+          showHujraAudioFallback('▶️ بۆ دەستپێکردنی وانە، دوگمەی پەخش لە خوارەوە دابگرە.');
+        }
       });
-      audioPlayer.addEventListener('error', (e) => {
-        console.warn('Direct audio stream notice:', e);
+    }
+  }
+
+  function playCurrentAudio() {
+    const el = document.getElementById('hujraHtml5Audio');
+    if (!el) return;
+    audioPlayer = el;
+    const attempt = el.play();
+    if (attempt && typeof attempt.catch === 'function') {
+      attempt.catch(() => {
+        showHujraAudioFallback('⚠️ پەخش نەکرا. پەیوەندی ئینتەرنێت بپشکنە و دووبارە هەوڵ بدە.');
       });
     }
   }
@@ -100,6 +142,24 @@
     if (modal) modal.style.display = 'none';
   }
 
+  // V3: single-step back for the hardware/browser back button.
+  // Returns true when it consumed the gesture.
+  function goBack() {
+    const player = document.getElementById('hujraInAppPlayerModal');
+    if (player && player.style.display && player.style.display !== 'none') {
+      closeInAppPlayer();
+      return true;
+    }
+    const modal = document.getElementById('hujraLessonsModal');
+    const open = modal && modal.style.display && modal.style.display !== 'none';
+    if (!open) return false;
+    if (currentLesson) { currentLesson = null; renderMainView(); return true; }
+    if (currentCategory) { backToCategories(); return true; }
+    if (currentScholar) { backToScholars(); return true; }
+    closeHujraLessonsModal();
+    return true;
+  }
+
   function renderMainView() {
     const modal = document.getElementById('hujraLessonsModal');
     if (!modal) return;
@@ -111,6 +171,37 @@
     } else {
       renderCategoryLessons(modal);
     }
+    ensureHujraNav(modal);
+  }
+
+  // V3.2 — always reachable exit: a floating «back / close» bar inside the
+  // lessons sheet, plus the hardware/browser back handling that already exists.
+  function ensureHujraNav(modal) {
+    if (!modal) return;
+    let nav = document.getElementById('hujraFloatingNav');
+    if (!nav) {
+      nav = document.createElement('div');
+      nav.id = 'hujraFloatingNav';
+      nav.style.cssText = 'position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 19650; display: flex; gap: 8px; padding: 7px 9px; border-radius: 14px; background: rgba(2,6,23,0.92); border: 1px solid rgba(16,185,129,0.35); box-shadow: 0 10px 30px rgba(0,0,0,0.55); backdrop-filter: blur(10px);';
+      modal.appendChild(nav);
+    }
+    const canBack = !!(currentLesson || currentCategory || currentScholar);
+    nav.style.display = canBack ? 'flex' : 'none';
+    // Keep the last card reachable above the floating bar.
+    if (canBack) {
+      // Reserve room at the bottom of the sheet so the floating bar never covers
+      // the last book card or lesson row.
+      const sheet = modal.querySelector('.neo3d-hub-sheet');
+      if (sheet) sheet.style.paddingBottom = '68px';
+      modal.querySelectorAll('div').forEach((d) => {
+        const oy = getComputedStyle(d).overflowY;
+        if (oy === 'auto' || oy === 'scroll') d.style.paddingBottom = '56px';
+      });
+    }
+    nav.innerHTML = canBack
+      ? '<button type="button" onclick="QuranHujra.goBack()" style="padding: 8px 14px; border-radius: 10px; border: none; background: rgba(56,189,248,0.18); color: #7dd3fc; font-weight: 800; font-size: 0.78rem; cursor: pointer;">⟵ گەڕانەوە</button>'
+        + '<button type="button" onclick="QuranHujra.closeModal()" style="padding: 8px 14px; border-radius: 10px; border: none; background: rgba(248,113,113,0.16); color: #fca5a5; font-weight: 800; font-size: 0.78rem; cursor: pointer;">✕ داخستن</button>'
+      : '';
   }
 
   // =========================================================================
@@ -207,7 +298,12 @@
 
         <!-- Categories / Books Title -->
         <div style="padding: 6px 4px 4px; font-weight: 800; font-size: 0.84rem; color: #38bdf8;">
-          📚 کتێب و دەرسەکان (کلیک بکە بۆ بینینی دەرسەکانی هەر کتێبێک):
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+            <span>📚 کتێب و دەرسەکان (کلیک بکە بۆ بینینی دەرسەکانی هەر کتێبێک):</span>
+            <button type="button" onclick="event.stopPropagation(); QuranHujra.refreshLessons()" title="نوێکردنەوەی لیستی دەرسەکان لە ستۆدیۆ" style="flex-shrink: 0; padding: 4px 9px; border-radius: 9px; border: 1px solid rgba(16,185,129,0.4); background: rgba(16,185,129,0.14); color: #6ee7b7; font-weight: 800; font-size: 0.66rem; cursor: pointer;">
+              <i class="fa-solid fa-rotate"></i> نوێکردنەوە
+            </button>
+          </div>
         </div>
 
         <!-- Categories / Books Grid -->
@@ -255,7 +351,15 @@
     const cat = currentCategory;
     if (!s || !cat) return;
 
-    let filtered = cat.lessons || [];
+    let filtered = (cat.lessons || []).slice();
+    // Keep the teacher's own numbering (the Lessons Studio exports lessonNumber).
+    filtered.sort((a, b) => {
+      const an = Number(a.lessonNumber), bn = Number(b.lessonNumber);
+      if (Number.isFinite(an) && Number.isFinite(bn) && an !== bn) return an - bn;
+      if (Number.isFinite(an) && !Number.isFinite(bn)) return -1;
+      if (!Number.isFinite(an) && Number.isFinite(bn)) return 1;
+      return (Number(a.id) || 0) - (Number(b.id) || 0);
+    });
     if (currentFilterType === 'audio') filtered = filtered.filter(l => l.isAudio);
     if (currentFilterType === 'video') filtered = filtered.filter(l => l.isVideo);
     if (searchQuery.trim()) {
@@ -352,6 +456,7 @@
 
     renderInAppPlayerModalContent();
     modal.style.display = 'flex';
+    startInAppAudio();
   }
 
   function closeInAppPlayer() {
@@ -362,17 +467,25 @@
     }
     if (audioPlayer) {
       try { audioPlayer.pause(); } catch(e){}
+      audioPlayer = null;
     }
   }
 
   function setPlayerMode(mode) {
     playerMode = mode;
     renderInAppPlayerModalContent();
+    if (mode === 'audio') startInAppAudio();
   }
 
   function renderInAppPlayerModalContent() {
     const modal = document.getElementById('hujraInAppPlayerModal');
     if (!modal || !currentLesson) return;
+
+    // Never leave the previous lesson playing behind the new one.
+    if (audioPlayer) {
+      try { audioPlayer.pause(); } catch(e){}
+      audioPlayer = null;
+    }
 
     const l = currentLesson;
     const s = currentScholar || { name: 'مامۆستا هادی ئەحمەدی', avatar: DEFAULT_AVATAR };
@@ -436,7 +549,12 @@
               <!-- In-App Responsive Audio Player Stream -->
               ${l.directAudioUrl ? `
                 <div style="width: 100%; max-width: 480px; padding: 10px 14px; border-radius: 18px; background: rgba(0,0,0,0.7); border: 1.5px solid rgba(16,185,129,0.4); box-shadow: 0 8px 24px rgba(0,0,0,0.7); display: flex; flex-direction: column; gap: 8px;">
-                  <audio id="hujraHtml5Audio" controls autoplay src="${l.directAudioUrl}" style="width: 100%; height: 46px; border-radius: 10px; outline: none;"></audio>
+                  <audio id="hujraHtml5Audio" controls autoplay preload="auto" playsinline style="width: 100%; height: 46px; border-radius: 10px; outline: none;">
+                    <source src="${l.directAudioUrl}" type="audio/mpeg">
+                  </audio>
+                  <button id="hujraAudioStartBtn" type="button" onclick="QuranHujra.playCurrentAudio()" style="display: none; align-self: center; align-items: center; justify-content: center; gap: 7px; padding: 9px 22px; border-radius: 999px; border: none; background: linear-gradient(135deg, #10b981, #059669); color: #fff; font-weight: 800; font-size: 0.82rem; cursor: pointer; box-shadow: 0 6px 18px rgba(16,185,129,0.4);">
+                    <i class="fa-solid fa-play"></i> پەخشکردنی وانە
+                  </button>
                   <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.7rem; color: #94a3b8; padding: 0 4px;">
                     <span style="color: #34d399;"><i class="fa-solid fa-circle-check"></i> فایلی دەنگی ڕاستەوخۆ و فشرده</span>
                     <span>خێرایی، کات و بەرزکردنەوەی دەنگ چالاکە</span>
@@ -587,6 +705,7 @@
   const QuranHujra = {
     openModal: openHujraLessonsModal,
     closeModal: closeHujraLessonsModal,
+    goBack: goBack,
     selectScholar: selectScholar,
     backToScholars: backToScholars,
     selectCategory: selectCategory,
@@ -596,11 +715,35 @@
     openInAppPlayer: openInAppPlayer,
     openInAppPlayerById: openInAppPlayerById,
     closePlayerModal: closeInAppPlayer,
+    playCurrentAudio: playCurrentAudio,
     setPlayerMode: setPlayerMode,
     playNextLesson: playNextLesson,
     playPrevLesson: playPrevLesson,
     downloadCurrentLesson: downloadCurrentLesson,
-    downloadLessonDirect: downloadLessonDirect
+    downloadLessonDirect: downloadLessonDirect,
+    // Re-fetch the Lessons Studio export without a full reload (fixes a stale
+    // service-worker cache showing an older lesson order than the studio).
+    refreshLessons: function () {
+      return new Promise((resolve) => {
+        const s = document.createElement('script');
+        s.src = 'hujra_lessons_data.js?fresh=' + Date.now();
+        s.onload = () => {
+          const normalized = window.HUJRA_SCHOLARS_DATA || [];
+          if (currentScholar) {
+            const again = normalized.find(x => x.id === currentScholar.id);
+            if (again) currentScholar = again;
+          }
+          if (currentCategory && currentScholar) {
+            const c = (currentScholar.categories || []).find(x => x.id === currentCategory.id);
+            currentCategory = c || null;
+          }
+          renderMainView();
+          resolve(true);
+        };
+        s.onerror = () => resolve(false);
+        document.body.appendChild(s);
+      });
+    }
   };
 
   window.QuranHujra = QuranHujra;

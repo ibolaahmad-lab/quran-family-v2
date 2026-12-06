@@ -13,6 +13,49 @@ try {
 
 const I18N_TRANSLATIONS = {
   de: {
+    // ── V3 i18n completion (de) ──
+    quiz_play_start: "Startvers anhören",
+    quiz_show_answer: "Lösung zeigen",
+    quiz_mic_answer: "Mit Mikrofon antworten",
+    quiz_play_answer: "Lösung anhören",
+    quiz_live_label: "Deine Rezitation (erkannte Wörter)",
+    quiz_listening: "Hört zu…",
+    title: "Titel",
+    close: "Schließen",
+    settings_title: "Einstellungen",
+    surah_label: "Sure",
+    ayah_label: "Vers",
+    page_label: "Seite",
+    font_size_label: "Schriftgröße",
+    font_family_label: "Schriftart",
+    reciter_label: "Rezitator",
+    note_label: "Notiz",
+    note_placeholder: "Notiz schreiben…",
+    save_note: "Notiz speichern",
+    note_saved: "Notiz gespeichert",
+    mic_start: "Mikrofon starten",
+    mic_stop: "Stoppen",
+    mic_listening: "Hört zu…",
+    mic_backtrack: "Zurückspulen",
+    mic_not_supported: "Mikrofon wird nicht unterstützt",
+    mark_mistake: "Fehler markieren",
+    unmark_mistake: "Fehlermarkierung entfernen",
+    hide_all: "Alles ausblenden",
+    reveal_all: "Alles einblenden",
+    btn_mode_text: "Textmodus",
+    btn_mode_scan: "Scanmodus",
+    btn_mode_murajaa: "Murajaa-Modus",
+    mode_tilawah: "Tilāwah",
+    mode_tasmi: "Tasmiʿ",
+    quiz_btn: "Quiz starten",
+    quiz_title: "Hifz-Quiz",
+    quiz_next_btn: "Nächste Frage",
+    quiz_reveal_btn: "Antwort zeigen",
+    quiz_play_audio: "Audio abspielen",
+    quiz_correct_badge: "Richtig!",
+    quiz_prompt_next: "Bereit für die nächste Frage?",
+    word_breakdown_title: "Wortzerlegung",
+    word_letters_label: "Buchstaben",
     settings: "Einstellungen",
     smart_audio: "Smart Audio",
     drawer_cat_studios_title: "Koran-Studios",
@@ -139,6 +182,49 @@ const I18N_TRANSLATIONS = {
 
   },
   en: {
+    // ── V3 i18n completion (en) ──
+    quiz_play_start: "Play start verse",
+    quiz_show_answer: "Show answer",
+    quiz_mic_answer: "Answer with microphone",
+    quiz_play_answer: "Listen to answer",
+    quiz_live_label: "Your recitation (recognised words)",
+    quiz_listening: "Listening…",
+    title: "Title",
+    close: "Close",
+    settings_title: "Settings",
+    surah_label: "Surah",
+    ayah_label: "Ayah",
+    page_label: "Page",
+    font_size_label: "Font size",
+    font_family_label: "Font family",
+    reciter_label: "Reciter",
+    note_label: "Note",
+    note_placeholder: "Write a note…",
+    save_note: "Save note",
+    note_saved: "Note saved",
+    mic_start: "Start microphone",
+    mic_stop: "Stop",
+    mic_listening: "Listening…",
+    mic_backtrack: "Rewind",
+    mic_not_supported: "Microphone not supported",
+    mark_mistake: "Mark mistake",
+    unmark_mistake: "Remove mistake mark",
+    hide_all: "Hide all",
+    reveal_all: "Reveal all",
+    btn_mode_text: "Text mode",
+    btn_mode_scan: "Scan mode",
+    btn_mode_murajaa: "Revision mode",
+    mode_tilawah: "Tilāwah",
+    mode_tasmi: "Tasmiʿ",
+    quiz_btn: "Start quiz",
+    quiz_title: "Hifz quiz",
+    quiz_next_btn: "Next question",
+    quiz_reveal_btn: "Show answer",
+    quiz_play_audio: "Play audio",
+    quiz_correct_badge: "Correct!",
+    quiz_prompt_next: "Ready for the next question?",
+    word_breakdown_title: "Word breakdown",
+    word_letters_label: "Letters",
     settings: "Settings",
     smart_audio: "Smart Audio",
     drawer_cat_studios_title: "Quran Studios",
@@ -265,6 +351,70 @@ const I18N_TRANSLATIONS = {
 
   },
     ar: {
+    // ── V3 i18n completion (ar) ──
+    home: "الرئيسية",
+    card1_title: "١. صفحة المصحف",
+    card2_title: "٢. استوديو الآية والكلمة",
+    card3_title: "٣. اختبار التلاوة",
+    card4_title: "٤. التفسير (السُّنَن)",
+    card5_title: "٥. المحفوظ (الحفظ)",
+    card6_title: "٦. جولات التكرار والمراجعة",
+    card7_title: "٧. الاختبار والمسابقة",
+    tajweed_title: "أكاديمية التجويد",
+    tajweed_desc: "أحكام التجويد بالأمثلة الصوتية",
+    dict_title: "قاموس القرآن",
+    bookmarks_title: "العلامات المرجعية",
+    drawer_item_burdah_title: "قصيدة البردة",
+    drawer_item_burdah_desc: "جميع الفصول العشرة مع الصوت",
+    drawer_hujra_title: "دروس الحُجرة",
+    drawer_hujra_desc: "دروس دينية صوتية من المشايخ",
+    mushaf: "المصحف",
+    hifz: "الحفظ",
+    menu: "القائمة",
+    khatm_title: "خطة الختم",
+    no_bookmarks: "لا توجد علامات مرجعية بعد",
+    quiz_play_start: "استماع الآية الأولى",
+    quiz_show_answer: "إظهار الجواب",
+    quiz_mic_answer: "أجب بالميكروفون",
+    quiz_play_answer: "استماع الجواب",
+    quiz_live_label: "تلاوتك (الكلمات المتعرَّفة)",
+    quiz_listening: "يستمع…",
+    title: "العنوان",
+    close: "إغلاق",
+    settings_title: "الإعدادات",
+    surah_label: "السورة",
+    ayah_label: "الآية",
+    page_label: "الصفحة",
+    font_size_label: "حجم الخط",
+    font_family_label: "نوع الخط",
+    reciter_label: "القارئ",
+    note_label: "ملاحظة",
+    note_placeholder: "اكتب ملاحظة…",
+    save_note: "حفظ الملاحظة",
+    note_saved: "تم حفظ الملاحظة",
+    mic_start: "تشغيل الميكروفون",
+    mic_stop: "إيقاف",
+    mic_listening: "يستمع…",
+    mic_backtrack: "إرجاع",
+    mic_not_supported: "الميكروفون غير مدعوم",
+    mark_mistake: "تعيين خطأ",
+    unmark_mistake: "إزالة تعيين الخطأ",
+    hide_all: "إخفاء الكل",
+    reveal_all: "إظهار الكل",
+    btn_mode_text: "وضع النص",
+    btn_mode_scan: "وضع الصورة",
+    btn_mode_murajaa: "وضع المراجعة",
+    mode_tilawah: "تلاوة",
+    mode_tasmi: "تسميع",
+    quiz_btn: "بدء الاختبار",
+    quiz_title: "اختبار الحفظ",
+    quiz_next_btn: "السؤال التالي",
+    quiz_reveal_btn: "إظهار الجواب",
+    quiz_play_audio: "تشغيل الصوت",
+    quiz_correct_badge: "صحيح!",
+    quiz_prompt_next: "هل أنت مستعد للسؤال التالي؟",
+    word_breakdown_title: "تحليل الكلمة",
+    word_letters_label: "الحروف",
     settings: "الإعدادات",
     smart_audio: "الصوت الذكي",
     drawer_cat_studios_title: "استوديوهات القرآن",
@@ -305,6 +455,49 @@ const I18N_TRANSLATIONS = {
     quick_search: "بحث في القرآن"
   },
   ku: {
+    // ── V3 i18n completion (ku) ──
+    quiz_play_start: "گوێگرتنی ئایەتی سەرەتا",
+    quiz_show_answer: "پیشاندانی وەڵام",
+    quiz_mic_answer: "وەڵامدانەوە بە مایکرۆفۆن",
+    quiz_play_answer: "گوێگرتنی وەڵام",
+    quiz_live_label: "خوێندنەوەت (وشە ناسراوەکان)",
+    quiz_listening: "گوێدەگرێت…",
+    title: "ناونیشان",
+    close: "داخستن",
+    settings_title: "ڕێکخستنەکان",
+    surah_label: "سورەت",
+    ayah_label: "ئایەت",
+    page_label: "لاپەڕە",
+    font_size_label: "قەبارەی فۆنت",
+    font_family_label: "جۆری فۆنت",
+    reciter_label: "قاری",
+    note_label: "تێبینی",
+    note_placeholder: "تێبینی بنووسە…",
+    save_note: "پاشەکەوتکردنی تێبینی",
+    note_saved: "تێبینی پاشەکەوت کرا",
+    mic_start: "دەستپێکردنی مایک",
+    mic_stop: "وەستان",
+    mic_listening: "گوێدەگرێت…",
+    mic_backtrack: "گەڕانەوە",
+    mic_not_supported: "مایک پشتگیری ناکرێت",
+    mark_mistake: "نیشانکردنی هەڵە",
+    unmark_mistake: "لابردنی نیشانی هەڵە",
+    hide_all: "شاردنەوەی هەموو",
+    reveal_all: "پیشاندانی هەموو",
+    btn_mode_text: "دۆخی دەق",
+    btn_mode_scan: "دۆخی وێنە",
+    btn_mode_murajaa: "دۆخی پێداچوونەوە",
+    mode_tilawah: "تلاوت",
+    mode_tasmi: "تەسمیع",
+    quiz_btn: "دەستپێکردنی کویز",
+    quiz_title: "کویزی حیفز",
+    quiz_next_btn: "پرسیاری داهاتوو",
+    quiz_reveal_btn: "پیشاندانی وەڵام",
+    quiz_play_audio: "لێدانی دەنگ",
+    quiz_correct_badge: "ڕاستە!",
+    quiz_prompt_next: "ئامادەیت بۆ پرسیاری داهاتوو؟",
+    word_breakdown_title: "شیکردنەوەی وشە",
+    word_letters_label: "پیتەکان",
     settings: "ڕێکخستنەکان",
     smart_audio: "دەنگی زیرەک",
     drawer_cat_studios_title: "ستۆدیۆکانی قورئان",
@@ -432,6 +625,214 @@ const I18N_TRANSLATIONS = {
   }
 };
 
+
+// V3 r37: keep every language table complete. Arabic was missing 79 keys and
+// silently kept the previous language's HTML text; fill from English, then German.
+// ── r37: hardcoded UI labels localized in all four languages ──
+Object.assign(I18N_TRANSLATIONS.ku, {
+  ui_save_bookmark: "پاشەکەوتکردنی شوێن",
+  ui_resume_bookmark: "بەردەوامبوون",
+  ui_loading_bookmark: "شوێنی خوێندنەوە بار دەکرێت...",
+  ui_save_page_khatm: "پاشەکەوتکردنی لاپەڕە لە خەتم و گەڕانەوە",
+  ui_back_esc: "گەڕانەوە (ESC)",
+  ui_prev_page: "لاپەڕەی پێشوو",
+  ui_next_page: "لاپەڕەی دواتر",
+  ui_single_page: "١ لاپەڕە (تاک)",
+  ui_double_page: "٢ لاپەڕە (دوولا)",
+  ui_reset: "ڕێکخستنەوە",
+  ui_close_back: "داخستن / گەڕانەوە",
+  ui_single_verse: "١. ئایەت (تاک)",
+  ui_continuous: "٢. بەردەوام",
+  ui_settings_log: "ڕێکخستنە چالاکەکان و تۆماری هەڵە",
+  ui_memorize_page: "لە ئەرشیفی حفزدا هەڵگرتن",
+  ui_ai_error_control: "کۆنترۆڵ و دۆزینەوەی هەڵەی AI",
+  ui_sound_signal: "سیگنالی دەنگی لە کاتی ناسینەوەی ئایەت",
+  ui_auto_correction: "چاککردنەوەی شێخ بە خۆکاری لە کاتی هەڵە",
+  ui_detected_errors: "هەڵە دۆزراوەکان",
+  ui_test_error: "تاقیکردنەوەی هەڵە",
+  ui_no_errors: "هیچ هەڵەیەک نەدۆزرایەوە. نایاب!",
+  ui_recite_now: "ئێستا بە دۆزینەوەی هەڵەی AI بخوێنەوە"
+});
+Object.assign(I18N_TRANSLATIONS.de, {
+  ui_save_bookmark: "Lesezeichen sichern",
+  ui_resume_bookmark: "Fortfahren",
+  ui_loading_bookmark: "Lesezeichen wird geladen...",
+  ui_save_page_khatm: "Seite im Khatm sichern & zurück",
+  ui_back_esc: "Zurück (ESC)",
+  ui_prev_page: "Vorherige Seite",
+  ui_next_page: "Nächste Seite",
+  ui_single_page: "1 Seite (Einzel)",
+  ui_double_page: "2 Seiten (Doppelseite)",
+  ui_reset: "Zurücksetzen",
+  ui_close_back: "Schließen / Zurück",
+  ui_single_verse: "1. Einzelvers",
+  ui_continuous: "2. Fortlaufend",
+  ui_settings_log: "Aktive Einstellungen & Fehlerprotokoll",
+  ui_memorize_page: "Seite im Hifz-Archiv merken",
+  ui_ai_error_control: "KI-Fehlererkennung & Kontrolle",
+  ui_sound_signal: "Akustisches Signal bei Vers-Erkennung",
+  ui_auto_correction: "Scheich-Korrektur bei Fehler automatisch",
+  ui_detected_errors: "Erkannte Fehler",
+  ui_test_error: "Fehler testen",
+  ui_no_errors: "Keine Fehler erkannt. Hervorragend!",
+  ui_recite_now: "Jetzt mit KI-Fehlererkennung rezitieren"
+});
+Object.assign(I18N_TRANSLATIONS.en, {
+  ui_save_bookmark: "Save bookmark",
+  ui_resume_bookmark: "Resume",
+  ui_loading_bookmark: "Loading bookmark...",
+  ui_save_page_khatm: "Save page in Khatm & return",
+  ui_back_esc: "Back (ESC)",
+  ui_prev_page: "Previous page",
+  ui_next_page: "Next page",
+  ui_single_page: "1 page (single)",
+  ui_double_page: "2 pages (spread)",
+  ui_reset: "Reset",
+  ui_close_back: "Close / Back",
+  ui_single_verse: "1. Single verse",
+  ui_continuous: "2. Continuous",
+  ui_settings_log: "Active settings & error log",
+  ui_memorize_page: "Remember page in Hifz archive",
+  ui_ai_error_control: "AI error detection & control",
+  ui_sound_signal: "Acoustic signal on verse recognition",
+  ui_auto_correction: "Automatic sheikh correction on error",
+  ui_detected_errors: "Detected errors",
+  ui_test_error: "Test error",
+  ui_no_errors: "No errors detected. Excellent!",
+  ui_recite_now: "Recite now with AI error detection"
+});
+Object.assign(I18N_TRANSLATIONS.ar, {
+  ui_save_bookmark: "حفظ العلامة",
+  ui_resume_bookmark: "متابعة",
+  ui_loading_bookmark: "جارٍ تحميل العلامة...",
+  ui_save_page_khatm: "حفظ الصفحة في الختم والعودة",
+  ui_back_esc: "رجوع (ESC)",
+  ui_prev_page: "الصفحة السابقة",
+  ui_next_page: "الصفحة التالية",
+  ui_single_page: "صفحة واحدة (مفردة)",
+  ui_double_page: "صفحتان (مزدوجة)",
+  ui_reset: "إعادة الضبط",
+  ui_close_back: "إغلاق / رجوع",
+  ui_single_verse: "١. آية مفردة",
+  ui_continuous: "٢. متتابع",
+  ui_settings_log: "الإعدادات النشطة وسجل الأخطاء",
+  ui_memorize_page: "احفظ الصفحة في أرشيف الحفظ",
+  ui_ai_error_control: "كشف أخطاء الذكاء الاصطناعي والتحكم",
+  ui_sound_signal: "تنبيه صوتي عند التعرف على الآية",
+  ui_auto_correction: "تصحيح الشيخ تلقائيًا عند الخطأ",
+  ui_detected_errors: "الأخطاء المكتشفة",
+  ui_test_error: "اختبار خطأ",
+  ui_no_errors: "لم يتم اكتشاف أخطاء. ممتاز!",
+  ui_recite_now: "رتل الآن مع كشف أخطاء الذكاء الاصطناعي"
+});
+Object.assign(I18N_TRANSLATIONS.ar, {
+  app_title: "القارئ القرآني الأسمى",
+  ayah_label: "الآية",
+  bookmarks_title: "العلامات المرجعية المحفوظة",
+  btn_mode_murajaa: "وضع المراجعة",
+  btn_mode_scan: "وضع المسح",
+  btn_mode_text: "وضع النص",
+  card1_title: "١. المصحف والقراءة",
+  card2_title: "٢. استوديو الكلمة بكلمة",
+  card3_title: "٣. اختبار الصوت والتلاوة",
+  card4_title: "٤. التفسير والترجمات",
+  card5_title: "٥. تقدم الحفظ والأرشيف",
+  card6_title: "٦. تكرار الآيات والمراجعة",
+  card7_title: "٧. اختبار مراجعة الحفظ",
+  close: "إغلاق",
+  dict_title: "معجم القرآن",
+  drawer_cat_duas_sub: "دلائل الخيرات · قصيدة البردة",
+  drawer_cat_duas_title: "دلائل الخيرات والبردة",
+  drawer_cat_studios_sub: "المصحف · كلمة بكلمة · التفسير",
+  drawer_cat_studios_title: "استوديوهات القرآن",
+  drawer_cat_tracking_sub: "التلاوة الذكية · اختبار الحفظ والامتحان",
+  drawer_cat_tracking_title: "التتبع والامتحان",
+  drawer_hujra_desc: "دروس وجلسات حجرة مع أصوات الأساتذة",
+  drawer_hujra_title: "جلسات الحجرة",
+  drawer_item_burdah_desc: "جميع الفصول العشرة مع صوت",
+  drawer_item_burdah_title: "قصيدة البردة",
+  drawer_item_dalail_desc: "جميع الأحزاب الثمانية اليومية مع صوت",
+  drawer_item_dalail_title: "دلائل الخيرات",
+  drawer_item_mushaf_desc: "٦٠٤ صفحة · نص عثماني ومسح عالي الدقة",
+  drawer_item_mushaf_title: "المصحف والقراءة",
+  drawer_item_quiz_desc: "بميكروفون واختيار متعدد",
+  drawer_item_quiz_title: "اختبار الحفظ والامتحان",
+  drawer_item_recite_desc: "آية واحدة ومستمر مع ميكروفون",
+  drawer_item_recite_title: "التلاوة الذكية (ترتيل)",
+  drawer_item_tafsir_desc: "بوبينهايم · زيدان · الميسر · تفسير نامي PDF",
+  drawer_item_tafsir_title: "التفسير والترجمات",
+  drawer_item_wordstudio_desc: "تحليل الكلمات · آيات كاملة · حفظ تدريجي",
+  drawer_item_wordstudio_title: "استوديو الكلمة بكلمة",
+  font_family_label: "نوع الخط",
+  font_size_label: "حجم الخط",
+  hide_all: "إخفاء الكل",
+  hifz: "استوديو الحفظ",
+  home: "الصفحة الرئيسية",
+  khatm_title: "مخطط ختم القرآن",
+  mark_mistake: "تحديد الخطأ",
+  menu: "القائمة",
+  mic_backtrack: "إرجاع للوراء",
+  mic_listening: "جارٍ الاستماع…",
+  mic_not_supported: "الميكروفون غير مدعوم",
+  mic_start: "بدء الميكروفون",
+  mic_stop: "إيقاف",
+  mode_tasmi: "التلقين",
+  mode_tilawah: "التلاوة",
+  mushaf: "المصحف",
+  no_bookmarks: "لم يتم حفظ علامات مرجعية بعد.",
+  note_label: "ملاحظة",
+  note_placeholder: "اكتب ملاحظة…",
+  note_saved: "تم حفظ الملاحظة",
+  page_label: "الصفحة",
+  quick_search: "بحث القرآن",
+  quiz_btn: "بدء الاختبار",
+  quiz_correct_badge: "صحيح!",
+  quiz_listening: "جارٍ الاستماع…",
+  quiz_live_label: "تلاوتك (الكلمات المقبولة)",
+  quiz_mic_answer: "أجب بالميكروفون",
+  quiz_next_btn: "السؤال التالي",
+  quiz_play_answer: "استمع للإجابة",
+  quiz_play_audio: "تشغيل الصوت",
+  quiz_play_start: "تشغيل الآية الابتدائية",
+  quiz_prompt_next: "مستعد للسؤال التالي؟",
+  quiz_reveal_btn: "إظهار الإجابة",
+  quiz_show_answer: "إظهار الإجابة",
+  quiz_title: "اختبار الحفظ",
+  reciter_label: "القارئ",
+  reveal_all: "إظهار الكل",
+  save_note: "حفظ الملاحظة",
+  settings: "الإعدادات",
+  settings_title: "الإعدادات",
+  smart_audio: "الصوت الذكي",
+  surah_label: "السورة",
+  tajweed_desc: "مخارج، صفات، نون ساكينه، مد وقلقلة مع أمثلة",
+  tajweed_title: "أكاديمية التجويد",
+  title: "العنوان",
+  unmark_mistake: "إزالة تحديد الخطأ",
+  word_breakdown_title: "تحليل الكلمة",
+  word_letters_label: "الحروف"
+});
+
+// ── r38: Khatm subtitle ──
+Object.assign(I18N_TRANSLATIONS.ku, { ui_khatm_subtitle: "٦٠٤ لاپەڕە · ٣٠ جزء · یاریدەدەری خەتمی تۆ" });
+Object.assign(I18N_TRANSLATIONS.de, { ui_khatm_subtitle: "604 Seiten · 30 Ajzā' · Dein Khatm-Begleiter" });
+Object.assign(I18N_TRANSLATIONS.en, { ui_khatm_subtitle: "604 pages · 30 Ajzā' · Your Khatm companion" });
+Object.assign(I18N_TRANSLATIONS.ar, { ui_khatm_subtitle: "٦٠٤ صفحات · ٣٠ جزءًا · رفيق ختمك" });
+
+(function fillMissingI18nKeys() {
+  const langs = Object.keys(I18N_TRANSLATIONS);
+  const source = I18N_TRANSLATIONS.en || I18N_TRANSLATIONS.de || {};
+  const german = I18N_TRANSLATIONS.de || {};
+  langs.forEach(lang => {
+    const table = I18N_TRANSLATIONS[lang] || (I18N_TRANSLATIONS[lang] = {});
+    Object.keys(german).forEach(key => {
+      if (table[key] === undefined || table[key] === null || table[key] === '') {
+        table[key] = source[key] !== undefined ? source[key] : german[key];
+      }
+    });
+  });
+})();
+
 let currentAppLanguage = localStorage.getItem('quran_app_language') || 'ku';
 
 function t(key) {
@@ -443,6 +844,15 @@ function setAppLanguage(lang) {
   if (!I18N_TRANSLATIONS[lang]) lang = 'ku';
   currentAppLanguage = lang;
   window.currentAppLanguage = lang;
+  // V3: some renderers (quiz card, tafsir badges) branch on this legacy global.
+  // Without it they silently fell back to German while the rest of the UI was Kurdish.
+  window.quran_app_language = lang;
+  // DECISIONS.md §3: de/en run left-to-right, ku/ar/fa stay right-to-left.
+  // The tafsir hub and source sheet also mirror this via 'app-language-changed'.
+  if (document.documentElement) {
+    document.documentElement.dir = (lang === 'de' || lang === 'en') ? 'ltr' : 'rtl';
+    document.documentElement.lang = lang;
+  }
   try {
     localStorage.setItem('quran_app_language', lang);
   } catch (e) {}
@@ -450,8 +860,8 @@ function setAppLanguage(lang) {
   // Apply text to all elements with data-i18n
   document.querySelectorAll('[data-i18n]').forEach(el => {
     const key = el.getAttribute('data-i18n');
-    if (key && I18N_TRANSLATIONS[lang] && I18N_TRANSLATIONS[lang][key]) {
-      el.textContent = I18N_TRANSLATIONS[lang][key];
+    if (key) {
+      el.textContent = t(key);
     }
   });
 
@@ -472,6 +882,10 @@ function setAppLanguage(lang) {
   if (typeof updateDashboardLabels === 'function') {
     updateDashboardLabels();
   }
+
+  try {
+    window.dispatchEvent(new CustomEvent('app-language-changed', { detail: { lang: lang } }));
+  } catch (e) {}
 }
 
 window.I18N_TRANSLATIONS = I18N_TRANSLATIONS;
@@ -492,3 +906,22 @@ try {
     });
   }
 } catch(e) {}
+
+// Deferred re-fill of missing i18n keys after all modules have loaded
+// (r37: Arabic was missing 79 keys because fillMissingI18nKeys ran before
+//  other scripts defined their German/English keys)
+setTimeout(function () {
+    try {
+        const langs = Object.keys(I18N_TRANSLATIONS);
+        const source = I18N_TRANSLATIONS.en || I18N_TRANSLATIONS.de || {};
+        const german = I18N_TRANSLATIONS.de || {};
+        langs.forEach(function (lang) {
+            var table = I18N_TRANSLATIONS[lang] || (I18N_TRANSLATIONS[lang] = {});
+            Object.keys(german).forEach(function (key) {
+                if (table[key] === undefined || table[key] === null || table[key] === '') {
+                    table[key] = source[key] !== undefined ? source[key] : german[key];
+                }
+            });
+        });
+    } catch (e) {}
+}, 100);

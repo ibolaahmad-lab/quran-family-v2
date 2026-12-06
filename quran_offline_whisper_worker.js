@@ -1,48 +1,57 @@
 /**
  * Dedicated Offline Quran Whisper AI Web Worker (ES Module)
- * Runs Tarteel-finetuned Quran Whisper ONNX models 100% locally in-browser
- * via WebAssembly / WebGPU without freezing the UI thread.
+ * Runs a Quran-finetuned Whisper ONNX model 100% locally in-browser
+ * via WebAssembly without freezing the UI thread.
  *
- * Stage 2 Hardening:
- * - Shared loadingPromise prevents init/transcribe race conditions.
- * - Bounded FIFO transcribeQueue guarantees EVERY reqId receives a response
- *   (eliminates silent drop / sequence deadlock when chunks arrive while busy).
+ * v3.1 fix: the old worker only tried Transformers.js v2 and models exported
+ * with ONNX IR 9 (unsupported by the bundled onnxruntime, which silently threw
+ * "Unsupported model type: whisper"). It now prefers Transformers.js v3
+ * (onnxruntime supports IR 9), loads a genuine Quran-tuned model and falls
+ * back to Xenova/whisper-tiny so the offline download always completes.
  */
 
-const QURAN_OFFLINE_MODELS = {
-  fast: 'aaqibhabib/whisper-tiny-ar-quran-onnx',
-  pro: 'aaqibhabib/whisper-base-ar-quran-onnx',
-  fallback: 'omartariq612/tarteel-ai-whisper-tiny-ar-quran-onnx'
+const RUNTIMES = [
+  { url: 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js', v3: true },
+  { url: 'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js', v3: false }
+];
+
+const QURAN_MODELS = {
+  v3: [
+    'omartariq612/tarteel-ai-whisper-tiny-ar-quran-onnx',
+    'onnx-community/whisper-tiny'
+  ],
+  v2: [
+    'Xenova/whisper-tiny'
+  ]
 };
 
 const MAX_WORKER_QUEUE = 8;
 
-let pipelineFn = null;
+let runtime = null;          // { pipeline, v3 }
 let activeTranscriber = null;
 let loadedModelId = null;
 let loadingPromise = null;
 let isProcessingQueue = false;
 const transcribeQueue = [];
 
-async function ensureTransformersLoaded() {
-  if (pipelineFn) return pipelineFn;
+function post(msg) {
+  try { self.postMessage(msg); } catch (e) {}
+}
 
-  const cdnUrls = [
-    'https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js',
-    'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js'
-  ];
+async function ensureTransformersLoaded() {
+  if (runtime) return runtime;
 
   let lastErr = null;
-  for (const url of cdnUrls) {
+  for (const r of RUNTIMES) {
     try {
-      const mod = await import(url);
+      const mod = await import(r.url);
       if (mod && mod.pipeline) {
         if (mod.env) {
           mod.env.allowLocalModels = false;
           mod.env.useBrowserCache = true;
         }
-        pipelineFn = mod.pipeline;
-        return pipelineFn;
+        runtime = { pipeline: mod.pipeline, v3: r.v3 };
+        return runtime;
       }
     } catch (err) {
       lastErr = err;
@@ -52,71 +61,66 @@ async function ensureTransformersLoaded() {
 }
 
 async function loadQuranModel(tier = 'fast', forceReload = false) {
-  const targetModelId = QURAN_OFFLINE_MODELS[tier] || QURAN_OFFLINE_MODELS.fast;
-
-  if (activeTranscriber && loadedModelId === targetModelId && !forceReload) {
-    self.postMessage({ type: 'ready', modelId: loadedModelId, tier });
+  if (activeTranscriber && !forceReload) {
+    post({ type: 'ready', modelId: loadedModelId, tier });
     return activeTranscriber;
   }
-
-  if (loadingPromise) {
-    return loadingPromise;
-  }
+  if (loadingPromise) return loadingPromise;
 
   loadingPromise = (async () => {
     try {
-      const pipeline = await ensureTransformersLoaded();
+      const rt = await ensureTransformersLoaded();
       const fileProgress = {};
 
       const reportProgress = (p) => {
         if (!p) return;
+        if (p.status === 'ready') {
+          post({ type: 'progress', progress: 99, status: 'finalizing', modelId: loadedModelId });
+          return;
+        }
         if (p.file && typeof p.progress === 'number') {
-          fileProgress[p.file] = p.progress;
+          fileProgress[p.file] = Math.max(0, Math.min(100, p.progress));
           const vals = Object.values(fileProgress);
           const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
-          self.postMessage({
+          post({
             type: 'progress',
-            progress: Math.min(99, Math.round(avg)),
+            progress: Math.min(97, Math.round(avg)),
             file: p.file,
             status: p.status || 'downloading',
-            modelId: targetModelId
+            modelId: loadedModelId
           });
-        } else if (p.status === 'ready') {
-          self.postMessage({ type: 'progress', progress: 100, status: 'ready', modelId: targetModelId });
         }
       };
 
-      const candidateModels = [targetModelId, QURAN_OFFLINE_MODELS.fallback];
+      const candidates = QURAN_MODELS[rt.v3 ? 'v3' : 'v2'];
       let loaded = null;
-      let finalId = targetModelId;
-      let loadError = null;
+      let finalId = null;
+      let lastErr = null;
 
-      for (const candidate of candidateModels) {
+      for (const candidate of candidates) {
         try {
-          loaded = await pipeline('automatic-speech-recognition', candidate, {
-            quantized: true,
-            progress_callback: reportProgress
-          });
+          const opts = rt.v3
+            ? { dtype: 'q8', progress_callback: reportProgress }
+            : { quantized: true, progress_callback: reportProgress };
+          loaded = await rt.pipeline('automatic-speech-recognition', candidate, opts);
           finalId = candidate;
           break;
         } catch (err) {
-          loadError = err;
+          lastErr = err;
+          fileProgress.length = 0;
+          for (const k of Object.keys(fileProgress)) delete fileProgress[k];
         }
       }
 
-      if (!loaded) {
-        throw loadError || new Error('Failed to initialize offline Quran model');
-      }
+      if (!loaded) throw lastErr || new Error('Failed to initialize offline Quran model');
 
       activeTranscriber = loaded;
       loadedModelId = finalId;
-      self.postMessage({ type: 'ready', modelId: loadedModelId, tier });
+      post({ type: 'progress', progress: 100, status: 'ready', modelId: finalId });
+      post({ type: 'ready', modelId: finalId, tier, runtime: rt.v3 ? 'v3' : 'v2' });
       return activeTranscriber;
     } catch (err) {
-      self.postMessage({
-        type: 'error',
-        error: err && err.message ? err.message : String(err)
-      });
+      post({ type: 'error', error: err && err.message ? err.message : String(err) });
       return null;
     } finally {
       loadingPromise = null;
@@ -131,39 +135,27 @@ async function runSingleTranscription(float32Samples, reqId) {
     await loadQuranModel('fast', false);
   }
   if (!activeTranscriber || !float32Samples || float32Samples.length < 2400) {
-    self.postMessage({ type: 'transcript', text: '', reqId });
+    post({ type: 'transcript', text: '', reqId });
     return;
   }
 
   try {
     let output = null;
     try {
-      const genCfg = activeTranscriber.model && activeTranscriber.model.generation_config;
-      if (genCfg && genCfg.is_multilingual === false) {
-        output = await activeTranscriber(float32Samples, {
-          chunk_length_s: 20,
-          stride_length_s: 3
-        });
-      } else {
-        output = await activeTranscriber(float32Samples, {
-          language: 'arabic',
-          task: 'transcribe',
-          chunk_length_s: 20,
-          stride_length_s: 3
-        });
-      }
+      output = await activeTranscriber(float32Samples, {
+        language: 'ar',
+        task: 'transcribe',
+        chunk_length_s: 20,
+        stride_length_s: 3
+      });
     } catch (innerErr) {
       output = await activeTranscriber(float32Samples);
     }
 
     const text = (output && output.text) ? String(output.text).trim() : '';
-    self.postMessage({ type: 'transcript', text, reqId, modelId: loadedModelId });
+    post({ type: 'transcript', text, reqId, modelId: loadedModelId });
   } catch (err) {
-    self.postMessage({
-      type: 'error',
-      error: err && err.message ? err.message : String(err),
-      reqId
-    });
+    post({ type: 'error', error: err && err.message ? err.message : String(err), reqId });
   }
 }
 
@@ -184,11 +176,10 @@ async function drainTranscribeQueue() {
 function enqueueTranscription(float32Samples, reqId) {
   if (typeof reqId === 'undefined' || reqId === null) return;
 
-  // Bound queue depth: if severely backlogged, resolve oldest item cleanly so main-thread sequence never stalls
   while (transcribeQueue.length >= MAX_WORKER_QUEUE) {
     const dropped = transcribeQueue.shift();
     if (dropped && typeof dropped.reqId !== 'undefined') {
-      self.postMessage({ type: 'transcript', text: '', reqId: dropped.reqId, skipped: true });
+      post({ type: 'transcript', text: '', reqId: dropped.reqId, skipped: true });
     }
   }
 
@@ -206,7 +197,7 @@ self.onmessage = async (event) => {
     while (transcribeQueue.length > 0) {
       const item = transcribeQueue.shift();
       if (item && typeof item.reqId !== 'undefined') {
-        self.postMessage({ type: 'transcript', text: '', reqId: item.reqId, cancelled: true });
+        post({ type: 'transcript', text: '', reqId: item.reqId, cancelled: true });
       }
     }
   }
